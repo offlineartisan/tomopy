@@ -1,0 +1,318 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32
+from Rattle.dsp_core.specs.Lemmas.Canon use
+    add-canon-l, add-canon-r, canon, mul-canon-l, mul-canon-r, sqrt-canon, sub-canon-l, sub-canon-r
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use
+    simd_add_cc, simd_f32_op, simd_mul, simd_mul_rc, simd_sqrt
+use Rattle.tomopy_libtomo_opt.crate.needs
+from RattleIeee.Arithmetic use add, mul, sub
+from RattleIeee.Float use binary32
+from native.List use lengths
+from native.Nat use mul_assoc
+from std.Path use ap
+
+mul_le_l : (a b c : ℕ) → a ≤ b → a * c ≤ b * c
+mul_le_l _ _ zero _ = omega
+mul_le_l a b (suc c) h = omega (mul_le_l a b c h)
+
+mul_lt_add : (s n m idx : ℕ) → s < n → idx < m → s * m + idx < n * m
+mul_lt_add s n m idx hs hidx =
+    let h1 = mul_le_l (suc s) n m omega in
+    omega (h1, hidx)
+
+mul_lt_add3 :
+    (s dy p dt d dx : ℕ)
+    → s < dy → p < dt → d < dx
+    → s * (dt * dx) + p * dx + d < dy * dt * dx
+mul_lt_add3 s dy p dt d dx hs hp hd =
+    let hpd = mul_lt_add p dt dx d hp hd in
+    let htot = mul_lt_add s dy (dt * dx) (p * dx + d) hs hpd in
+    let hass = mul_assoc dy dt dx in
+    omega (htot, hass)
+
+cursor_bound :
+    (p dt d dx cap cursor : ℕ)
+    → p < dt → d < dx → cursor ≤ (p * dx + d) * cap
+    → cursor + cap ≤ dt * dx * cap
+cursor_bound p dt d dx cap cursor hp hd hcur =
+    let hpd = mul_lt_add p dt dx d hp hd in
+    let hmul = mul_le_l (suc (p * dx + d)) (dt * dx) cap omega in
+    omega (hcur, hmul)
+
+pub ruleset default_tactic = (with_elements, auto, lanes, canon)
+
+-- 1. Proved f32x8 ray_coord lane equivalence
+pub ray_coord_f32x8-returns {𝓁} : needs.ray_coord_f32x8-returns-goal {𝓁}
+ray_coord_f32x8-returns known l lt =
+    let hsub = simd_f32_op (sub binary32) known.args.grid_val known.args.src_a known.sub-diff.result l known.sub-diff.ensures.value omega omega in
+    let hmul = simd_mul_rc known.args.slope known.sub-diff.result known.mul-prod.result l known.mul-prod.ensures.value omega omega in
+    let hadd = simd_f32_op (add binary32) known.mul-prod.result known.args.src_b known.add.result l known.add.ensures.value omega omega in
+    let cl = add-canon-l binary32 (lane_f32 known.mul-prod.result l) (lane_f32 known.args.src_b l) in
+    grind_qf only (hsub, hmul, hadd, cl)
+
+-- 2. Proved f32x8 seg_dist lane equivalence
+pub seg_dist_f32x8-returns {𝓁} : needs.seg_dist_f32x8-returns-goal {𝓁}
+seg_dist_f32x8-returns known l lt =
+    let hdx = simd_f32_op (sub binary32) known.args.x1 known.args.x0 known.sub-dx.result l known.sub-dx.ensures.value omega omega in
+    let hdy = simd_f32_op (sub binary32) known.args.y1 known.args.y0 known.sub-dy.result l known.sub-dy.ensures.value omega omega in
+    let hdx2 = simd_mul known.sub-dx.result known.sub-dx.result known.mul-dx2.result l known.mul-dx2.ensures.value omega omega in
+    let hdy2 = simd_mul known.sub-dy.result known.sub-dy.result known.mul-dy2.result l known.mul-dy2.ensures.value omega omega in
+    let cm1 = mul-canon-l binary32 (lane_f32 known.sub-dx.result l) (lane_f32 known.sub-dx.result l) in
+    let cm2 = mul-canon-r binary32 (clane_f32 known.sub-dx.result l) (lane_f32 known.sub-dx.result l) in
+    let cm3 = mul-canon-l binary32 (lane_f32 known.sub-dy.result l) (lane_f32 known.sub-dy.result l) in
+    let cm4 = mul-canon-r binary32 (clane_f32 known.sub-dy.result l) (lane_f32 known.sub-dy.result l) in
+    let hsum = simd_add_cc known.mul-dx2.result known.mul-dy2.result known.add-sum.result l known.add-sum.ensures.value omega omega in
+    let hsq = simd_sqrt known.add-sum.result known.sqrt.result l known.sqrt.ensures.value omega in
+    let csq = sqrt-canon binary32 (lane_f32 known.add-sum.result l) in
+    grind_qf only (hdx, hdy, hdx2, hdy2, cm1, cm2, cm3, cm4, hsum, hsq, csq)
+
+-- 3. Proved f32x8 mid_grid lane equivalence
+pub mid_grid_f32x8-returns {𝓁} : needs.mid_grid_f32x8-returns-goal {𝓁}
+mid_grid_f32x8-returns known l lt =
+    let hsum = simd_f32_op (add binary32) known.args.c1 known.args.c0 known.add-sum.result l known.add-sum.ensures.value omega omega in
+    let hmid = simd_mul_rc known.args.half known.add-sum.result known.mul-mid.result l known.mul-mid.ensures.value omega omega in
+    let hadd = simd_f32_op (add binary32) known.mul-mid.result known.args.half_n known.add.result l known.add.ensures.value omega omega in
+    let cl = add-canon-l binary32 (lane_f32 known.mul-mid.result l) (lane_f32 known.args.half_n l) in
+    grind_qf only (hsum, hmid, hadd, cl)
+
+-- project_opt indexing goals
+pub project_opt-overflow_add-index_data {𝓁} : needs.project_opt-overflow_add-index_data-goal {𝓁}
+project_opt-overflow_add-index_data known =
+    let h = mul_lt_add3 known.slc.s known.args.dy known.ang.p known.args.dt known.det.d known.args.dx omega omega omega in
+    let hsp = ap (λ x. known.slc.s * x) known.sino_plane.is in
+    omega (h, hsp, known.p_off.is, known.requires, known.ranges.data-length)
+
+pub project_opt-overflow_add-index_data-then-asize-ge2 {𝓁} :
+    needs.project_opt-overflow_add-index_data-then-asize-ge2-goal {𝓁}
+project_opt-overflow_add-index_data-then-asize-ge2 known =
+    let h = mul_lt_add3 known.slc.s known.args.dy known.ang.p known.args.dt known.det.d known.args.dx omega omega omega in
+    let hsp = ap (λ x. known.slc.s * x) known.sino_plane.is in
+    omega (h, hsp, known.p_off.is, known.requires, known.ranges.data-length)
+
+pub project_opt-in_bounds-data {𝓁} : needs.project_opt-in_bounds-data-goal {𝓁}
+project_opt-in_bounds-data known =
+    let h = mul_lt_add3 known.slc.s known.args.dy known.ang.p known.args.dt known.det.d known.args.dx omega omega omega in
+    let hsp = ap (λ x. known.slc.s * x) known.sino_plane.is in
+    omega (h, hsp, known.p_off.is, known.index_data.is, known.requires, known.slc.invariant)
+
+pub project_opt-in_bounds-obj {𝓁} : needs.project_opt-in_bounds-obj-goal {𝓁}
+project_opt-in_bounds-obj known =
+    let h = mul_lt_add known.slc.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.index_model.is, known.requires)
+
+-- fbp_opt indexing goals
+pub fbp_opt-overflow_add-p_data {𝓁} : needs.fbp_opt-overflow_add-p_data-goal {𝓁}
+fbp_opt-overflow_add-p_data known =
+    let h = mul_lt_add3 known.slc.s known.args.dy known.ang.p known.args.dt 0 known.args.dx omega omega omega in
+    let hsp = ap (λ x. known.slc.s * x) known.sino_plane.is in
+    omega (h, hsp, known.s_data.is, known.requires, known.ranges.data-length)
+
+pub fbp_opt-in_bounds-yi_t {𝓁} : needs.fbp_opt-in_bounds-yi_t-goal {𝓁}
+fbp_opt-in_bounds-yi_t known =
+    let h = mul_lt_add known.slc.s known.args.dy known.args.dx known.det.d omega omega in
+    omega (h, known.s_yi.is, known.requires)
+
+pub fbp_opt-in_bounds-data {𝓁} : needs.fbp_opt-in_bounds-data-goal {𝓁}
+fbp_opt-in_bounds-data known =
+    let h = mul_lt_add3 known.slc.s known.args.dy known.ang.p known.args.dt known.det.d known.args.dx omega omega omega in
+    let hsp = ap (λ x. known.slc.s * x) known.sino_plane.is in
+    omega (h, hsp, known.s_data.is, known.p_data.is, known.requires)
+
+pub fbp_opt-in_bounds-recon {𝓁} : needs.fbp_opt-in_bounds-recon-goal {𝓁}
+fbp_opt-in_bounds-recon known =
+    let h = mul_lt_add known.slc.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.ind_recon.is, known.dst.is, known.requires, known.bp.invariant)
+
+-- art_opt cache and indexing goals
+pub art_opt-calc_dist_opt-requires {𝓁} : needs.art_opt-calc_dist_opt-requires-goal {𝓁}
+art_opt-calc_dist_opt-requires known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    let hsp1 = known.split_at_mut.ensures in
+    let hsp2 = known.split_at_mut-then-asize-ge2.ensures in
+    (omega, omega, omega, omega, omega, omega,
+     grind (lengths, hcb, hcap, hsp1, known.det0.invariant, known.requires, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures),
+     grind (lengths, hcb, hcap, hsp2, known.det0.invariant, known.requires, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures))
+
+pub art_opt-overflow_add-start {𝓁} : needs.art_opt-overflow_add-start-goal {𝓁}
+art_opt-overflow_add-start known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.ranges.cache_dist-length, known.sd0.invariant, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-in_bounds-cache_dist {𝓁} : needs.art_opt-in_bounds-cache_dist-goal {𝓁}
+art_opt-in_bounds-cache_dist known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.det0.invariant, known.sd0.invariant, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-in_bounds-cache_indi {𝓁} : needs.art_opt-in_bounds-cache_indi-goal {𝓁}
+art_opt-in_bounds-cache_indi known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.det0.invariant, known.sd0.invariant, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-in_bounds-recon {𝓁} : needs.art_opt-in_bounds-recon-goal {𝓁}
+art_opt-in_bounds-recon known =
+    let h = mul_lt_add 0 known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hass, known.plane_len.is, known.requires, known.det0.invariant)
+
+pub art_opt-overflow_add-cursor {𝓁} : needs.art_opt-overflow_add-cursor-goal {𝓁}
+art_opt-overflow_add-cursor known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.ranges.cache_dist-length, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-in_bounds-data {𝓁} : needs.art_opt-in_bounds-data-goal {𝓁}
+art_opt-in_bounds-data known =
+    let h = mul_lt_add3 0 known.args.dy known.ang0.p known.args.dt known.det0.d known.args.dx omega omega omega in
+    omega (h, known.p_off.is, known.r.is, known.requires)
+
+pub art_opt-in_bounds-cache_indi-2 {𝓁} : needs.art_opt-in_bounds-cache_indi-2-goal {𝓁}
+art_opt-in_bounds-cache_indi-2 known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.det0.invariant, known.bwd00.invariant, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-in_bounds-recon-2 {𝓁} : needs.art_opt-in_bounds-recon-2-goal {𝓁}
+art_opt-in_bounds-recon-2 known =
+    let h = mul_lt_add 0 known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hass, known.plane_len.is, known.requires, known.bwd00.invariant)
+
+pub art_opt-in_bounds-cache_dist-2 {𝓁} : needs.art_opt-in_bounds-cache_dist-2-goal {𝓁}
+art_opt-in_bounds-cache_dist-2 known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.det0.invariant, known.bwd00.invariant, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-overflow_mul-ind_recon {𝓁} : needs.art_opt-overflow_mul-ind_recon-goal {𝓁}
+art_opt-overflow_mul-ind_recon known =
+    let h = mul_le_l known.slc0.s known.args.dy (known.args.ox * known.args.oz) omega in
+    let hpl = ap (λ x. known.slc0.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.requires, known.ranges.recon-length)
+
+pub art_opt-in_bounds-cache_indi-3 {𝓁} : needs.art_opt-in_bounds-cache_indi-3-goal {𝓁}
+art_opt-in_bounds-cache_indi-3 known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.det0.invariant, known.fwd0.invariant, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-overflow_add-ind_recon {𝓁} : needs.art_opt-overflow_add-ind_recon-goal {𝓁}
+art_opt-overflow_add-ind_recon known =
+    let h = mul_lt_add known.slc0.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc0.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.ind_recon.is, known.requires, known.ranges.recon-length)
+
+pub art_opt-in_bounds-recon-3 {𝓁} : needs.art_opt-in_bounds-recon-3-goal {𝓁}
+art_opt-in_bounds-recon-3 known =
+    let h = mul_lt_add known.slc0.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc0.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.ind_recon.is, known.requires, known.slc0.invariant)
+
+pub art_opt-in_bounds-cache_dist-3 {𝓁} : needs.art_opt-in_bounds-cache_dist-3-goal {𝓁}
+art_opt-in_bounds-cache_dist-3 known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.det0.invariant, known.fwd0.invariant, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-in_bounds-data-2 {𝓁} : needs.art_opt-in_bounds-data-2-goal {𝓁}
+art_opt-in_bounds-data-2 known =
+    let h = mul_lt_add3 known.slc0.s known.args.dy known.ang0.p known.args.dt known.det0.d known.args.dx omega omega omega in
+    let hsp = ap (λ x. known.slc0.s * x) known.sino_plane.is in
+    omega (h, hsp, known.p_off.is, known.r.is, known.ind_data.is, known.requires)
+
+pub art_opt-in_bounds-cache_indi-4 {𝓁} : needs.art_opt-in_bounds-cache_indi-4-goal {𝓁}
+art_opt-in_bounds-cache_indi-4 known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.det0.invariant, known.bwd0.invariant, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-overflow_add-dst {𝓁} : needs.art_opt-overflow_add-dst-goal {𝓁}
+art_opt-overflow_add-dst known =
+    let h = mul_lt_add known.slc0.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc0.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.ind_recon.is, known.requires, known.ranges.recon-length)
+
+pub art_opt-in_bounds-recon-4 {𝓁} : needs.art_opt-in_bounds-recon-4-goal {𝓁}
+art_opt-in_bounds-recon-4 known =
+    let h = mul_lt_add known.slc0.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc0.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.ind_recon.is, known.dst.is, known.requires, known.bwd0.invariant)
+
+pub art_opt-in_bounds-cache_dist-4 {𝓁} : needs.art_opt-in_bounds-cache_dist-4-goal {𝓁}
+art_opt-in_bounds-cache_dist-4 known =
+    let hpo = ap (λ x. (x + known.det0.d) * known.cap.result) known.p_off.is in
+    let hcb = cursor_bound known.ang0.p known.args.dt known.det0.d known.args.dx known.cap.result known.det0.cursor omega omega (omega (known.det0.invariant, hpo)) in
+    let hcap = ap (λ x. (known.args.dt * known.args.dx) * x) known.cap.is in
+    omega (hcb, hcap, known.requires, known.det0.invariant, known.bwd0.invariant, known.segs.is, known.sort_intersections_opt-csize.ensures, known.calc_and_trim_coords_opt-asize.ensures)
+
+pub art_opt-overflow_mul-ind_recon-then-start-dist_len {𝓁} :
+    needs.art_opt-overflow_mul-ind_recon-then-start-dist_len-goal {𝓁}
+art_opt-overflow_mul-ind_recon-then-start-dist_len known =
+    let h = mul_le_l known.slc.s known.args.dy (known.args.ox * known.args.oz) omega in
+    let hpl = ap (λ x. known.slc.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.requires, known.ranges.recon-length)
+
+pub art_opt-overflow_add-ind_recon-then-idx-plane_len {𝓁} :
+    needs.art_opt-overflow_add-ind_recon-then-idx-plane_len-goal {𝓁}
+art_opt-overflow_add-ind_recon-then-idx-plane_len known =
+    let h = mul_lt_add known.slc.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.ind_recon.is, known.requires, known.ranges.recon-length)
+
+pub art_opt-in_bounds-recon-5 {𝓁} : needs.art_opt-in_bounds-recon-5-goal {𝓁}
+art_opt-in_bounds-recon-5 known =
+    let h = mul_lt_add known.slc.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.ind_recon.is, known.requires, known.slc.invariant)
+
+pub art_opt-in_bounds-data-3 {𝓁} : needs.art_opt-in_bounds-data-3-goal {𝓁}
+art_opt-in_bounds-data-3 known =
+    let h = mul_lt_add known.slc.s known.args.dy (known.args.dt * known.args.dx) known.ray.r omega omega in
+    let hsp = ap (λ x. known.slc.s * x) known.sino_plane.is in
+    let hass = mul_assoc known.args.dy known.args.dt known.args.dx in
+    omega (h, hsp, hass, known.ind_data.is, known.requires)
+
+pub art_opt-overflow_add-dst-then-idx-plane_len {𝓁} :
+    needs.art_opt-overflow_add-dst-then-idx-plane_len-goal {𝓁}
+art_opt-overflow_add-dst-then-idx-plane_len known =
+    let h = mul_lt_add known.slc.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.ind_recon.is, known.requires, known.ranges.recon-length)
+
+pub art_opt-in_bounds-recon-6 {𝓁} : needs.art_opt-in_bounds-recon-6-goal {𝓁}
+art_opt-in_bounds-recon-6 known =
+    let h = mul_lt_add known.slc.s known.args.dy (known.args.ox * known.args.oz) known.idx.result omega omega in
+    let hpl = ap (λ x. known.slc.s * x) known.plane_len.is in
+    let hass = mul_assoc known.args.dy known.args.ox known.args.oz in
+    omega (h, hpl, hass, known.ind_recon.is, known.dst.is, known.requires, known.bwd.invariant)

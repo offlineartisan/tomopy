@@ -1,0 +1,238 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.tomopy_libtomo_base.crate.given use
+    art_base-given, calc_coords_base-given, calc_dist_base-given, fbp_base-given,
+    project_base-given, sort_intersections_base-given, trim_coords_base-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub calc_coords_base {𝓁} : calc_coords_base-given {𝓁, _}
+calc_coords_base = record {
+  cx = λ now.
+    (length now.coordx.old ≡ length now.args.coordx.old)
+    × (now.n ≤ now.args.rz + 1);
+  cx-measure = λ now. now.args.rz + 1 - now.n;
+  cy = λ now.
+    (length now.coordy.old ≡ length now.args.coordy.old)
+    × (now.m ≤ now.args.ry + 1);
+  cy-measure = λ now. now.args.ry + 1 - now.m;
+}
+
+abbrev pub trim_coords_base {𝓁} : trim_coords_base-given {𝓁, _}
+trim_coords_base = record {
+  ta = λ now.
+    (length now.ax.old ≡ length now.args.ax.old)
+    × (length now.ay.old ≡ length now.args.ay.old)
+    × (now.asize ≤ now.n)
+    × (now.n ≤ now.args.rz + 1);
+  ta-measure = λ now. now.args.rz + 1 - now.n;
+  tb = λ now.
+    (length now.bx.old ≡ length now.args.bx.old)
+    × (length now.by.old ≡ length now.args.by.old)
+    × (now.bsize ≤ now.m)
+    × (now.m ≤ now.args.ry + 1);
+  tb-measure = λ now. now.args.ry + 1 - now.m;
+}
+
+abbrev pub sort_intersections_base {𝓁} : sort_intersections_base-given {𝓁, _}
+sort_intersections_base = record {
+  m0 = λ now.
+    (length now.coorx.old ≡ length now.args.coorx.old)
+    × (length now.coory.old ≡ length now.args.coory.old)
+    × (now.i ≤ now.args.asize)
+    × (now.j ≤ now.args.bsize)
+    × (now.k ≡ now.i + now.j);
+  m0-measure = λ now. (now.args.asize + now.args.bsize) - (now.i + now.j);
+  m0_a = λ now.
+    (length now.coorx.old ≡ length now.args.coorx.old)
+    × (length now.coory.old ≡ length now.args.coory.old)
+    × (now.i ≤ now.args.asize)
+    × (now.j ≤ now.args.bsize)
+    × (now.k ≡ now.i + now.j);
+  m0_a-measure = λ now. now.args.asize - now.i;
+  m0_b = λ now.
+    (length now.coorx.old ≡ length now.args.coorx.old)
+    × (length now.coory.old ≡ length now.args.coory.old)
+    × (now.i ≤ now.args.asize)
+    × (now.j ≤ now.args.bsize)
+    × (now.k ≡ now.i + now.j);
+  m0_b-measure = λ now. now.args.bsize - now.j;
+  m1 = λ now.
+    (length now.coorx.old ≡ length now.args.coorx.old)
+    × (length now.coory.old ≡ length now.args.coory.old)
+    × (now.i ≤ now.args.asize)
+    × (now.j ≤ now.args.bsize)
+    × (now.k ≡ now.i + now.j);
+  m1-measure = λ now. (now.args.asize + now.args.bsize) - (now.i + now.j);
+  m1_a = λ now.
+    (length now.coorx.old ≡ length now.args.coorx.old)
+    × (length now.coory.old ≡ length now.args.coory.old)
+    × (now.i ≤ now.args.asize)
+    × (now.j ≤ now.args.bsize)
+    × (now.k ≡ now.i + now.j);
+  m1_a-measure = λ now. now.args.asize - now.i;
+  m1_b = λ now.
+    (length now.coorx.old ≡ length now.args.coorx.old)
+    × (length now.coory.old ≡ length now.args.coory.old)
+    × (now.i ≤ now.args.asize)
+    × (now.j ≤ now.args.bsize)
+    × (now.k ≡ now.i + now.j);
+  m1_b-measure = λ now. now.args.bsize - now.j;
+}
+
+abbrev pub calc_dist_base {𝓁} : calc_dist_base-given {𝓁, _}
+calc_dist_base = record {
+  seg = λ now.
+    (length now.indi.old ≡ length now.args.indi.old)
+    × (length now.dist.old ≡ length now.args.dist.old)
+    × (now.n ≤ now.size);
+  seg-measure = λ now. now.size - now.n;
+}
+
+abbrev pub project_base {𝓁} : project_base-given {𝓁, _}
+project_base = record {
+  ang = λ now.
+    (length now.data.old ≡ length now.args.data.old)
+    × (length now.coordx.old ≡ now.cap)
+    × (length now.coordy.old ≡ now.cap)
+    × (length now.ax.old ≡ now.cap)
+    × (length now.ay.old ≡ now.cap)
+    × (length now.bx.old ≡ now.cap)
+    × (length now.by.old ≡ now.cap)
+    × (length now.coorx.old ≡ now.cap)
+    × (length now.coory.old ≡ now.cap)
+    × (length now.dist.old ≡ length now.args.scratch_f32.old - 8 * now.cap)
+    × (length now.scratch_i32.old ≡ length now.args.scratch_i32.old)
+    × (now.p ≤ now.args.dt);
+  ang-measure = λ now. now.args.dt - now.p;
+  det = λ now.
+    (length now.data.old ≡ length now.args.data.old)
+    × (length now.coordx.old ≡ now.cap)
+    × (length now.coordy.old ≡ now.cap)
+    × (length now.ax.old ≡ now.cap)
+    × (length now.ay.old ≡ now.cap)
+    × (length now.bx.old ≡ now.cap)
+    × (length now.by.old ≡ now.cap)
+    × (length now.coorx.old ≡ now.cap)
+    × (length now.coory.old ≡ now.cap)
+    × (length now.dist.old ≡ length now.args.scratch_f32.old - 8 * now.cap)
+    × (length now.scratch_i32.old ≡ length now.args.scratch_i32.old)
+    × (now.d ≤ now.args.dx);
+  det-measure = λ now. now.args.dx - now.d;
+  slc = λ now.
+    (length now.data.old ≡ length now.args.data.old)
+    × (now.s ≤ now.args.dy);
+  slc-measure = λ now. now.args.dy - now.s;
+  acc = λ now. now.n ≤ now.segs;
+  acc-measure = λ now. now.segs - now.n;
+}
+
+abbrev pub fbp_base {𝓁} : fbp_base-given {𝓁, _}
+fbp_base = record {
+  slc = λ now.
+    (length now.recon.old ≡ length now.args.recon.old)
+    × (length now.coordx.old ≡ now.cap)
+    × (length now.coordy.old ≡ now.cap)
+    × (length now.ax.old ≡ now.cap)
+    × (length now.ay.old ≡ now.cap)
+    × (length now.bx.old ≡ now.cap)
+    × (length now.by.old ≡ now.cap)
+    × (length now.coorx.old ≡ now.cap)
+    × (length now.coory.old ≡ now.cap)
+    × (length now.dist.old ≡ length now.args.scratch_f32.old - 8 * now.cap)
+    × (length now.scratch_i32.old ≡ length now.args.scratch_i32.old)
+    × (now.s ≤ now.args.dy);
+  slc-measure = λ now. now.args.dy - now.s;
+  ang = λ now.
+    (length now.recon.old ≡ length now.args.recon.old)
+    × (length now.coordx.old ≡ now.cap)
+    × (length now.coordy.old ≡ now.cap)
+    × (length now.ax.old ≡ now.cap)
+    × (length now.ay.old ≡ now.cap)
+    × (length now.bx.old ≡ now.cap)
+    × (length now.by.old ≡ now.cap)
+    × (length now.coorx.old ≡ now.cap)
+    × (length now.coory.old ≡ now.cap)
+    × (length now.dist.old ≡ length now.args.scratch_f32.old - 8 * now.cap)
+    × (length now.scratch_i32.old ≡ length now.args.scratch_i32.old)
+    × (now.p ≤ now.args.dt);
+  ang-measure = λ now. now.args.dt - now.p;
+  det = λ now.
+    (length now.recon.old ≡ length now.args.recon.old)
+    × (length now.coordx.old ≡ now.cap)
+    × (length now.coordy.old ≡ now.cap)
+    × (length now.ax.old ≡ now.cap)
+    × (length now.ay.old ≡ now.cap)
+    × (length now.bx.old ≡ now.cap)
+    × (length now.by.old ≡ now.cap)
+    × (length now.coorx.old ≡ now.cap)
+    × (length now.coory.old ≡ now.cap)
+    × (length now.dist.old ≡ length now.args.scratch_f32.old - 8 * now.cap)
+    × (length now.scratch_i32.old ≡ length now.args.scratch_i32.old)
+    × (now.d ≤ now.args.dx);
+  det-measure = λ now. now.args.dx - now.d;
+  bp = λ now.
+    (length now.recon.old ≡ length now.args.recon.old)
+    × (now.n ≤ now.segs);
+  bp-measure = λ now. now.segs - now.n;
+}
+
+abbrev pub art_base {𝓁} : art_base-given {𝓁, _}
+art_base = record {
+  it = λ now.
+    (length now.recon.old ≡ length now.args.recon.old)
+    × (length now.coordx.old ≡ now.cap)
+    × (length now.coordy.old ≡ now.cap)
+    × (length now.ax.old ≡ now.cap)
+    × (length now.ay.old ≡ now.cap)
+    × (length now.bx.old ≡ now.cap)
+    × (length now.by.old ≡ now.cap)
+    × (length now.coorx.old ≡ now.cap)
+    × (length now.coory.old ≡ now.cap)
+    × (length now.dist.old ≡ length now.args.scratch_f32.old - 8 * now.cap)
+    × (length now.scratch_i32.old ≡ length now.args.scratch_i32.old)
+    × (now.iter ≤ now.args.num_iter);
+  it-measure = λ now. now.args.num_iter - now.iter;
+  ang = λ now.
+    (length now.recon.old ≡ length now.args.recon.old)
+    × (length now.coordx.old ≡ now.cap)
+    × (length now.coordy.old ≡ now.cap)
+    × (length now.ax.old ≡ now.cap)
+    × (length now.ay.old ≡ now.cap)
+    × (length now.bx.old ≡ now.cap)
+    × (length now.by.old ≡ now.cap)
+    × (length now.coorx.old ≡ now.cap)
+    × (length now.coory.old ≡ now.cap)
+    × (length now.dist.old ≡ length now.args.scratch_f32.old - 8 * now.cap)
+    × (length now.scratch_i32.old ≡ length now.args.scratch_i32.old)
+    × (now.p ≤ now.args.dt);
+  ang-measure = λ now. now.args.dt - now.p;
+  det = λ now.
+    (length now.recon.old ≡ length now.args.recon.old)
+    × (length now.coordx.old ≡ now.cap)
+    × (length now.coordy.old ≡ now.cap)
+    × (length now.ax.old ≡ now.cap)
+    × (length now.ay.old ≡ now.cap)
+    × (length now.bx.old ≡ now.cap)
+    × (length now.by.old ≡ now.cap)
+    × (length now.coorx.old ≡ now.cap)
+    × (length now.coory.old ≡ now.cap)
+    × (length now.dist.old ≡ length now.args.scratch_f32.old - 8 * now.cap)
+    × (length now.scratch_i32.old ≡ length now.args.scratch_i32.old)
+    × (now.d ≤ now.args.dx);
+  det-measure = λ now. now.args.dx - now.d;
+  sd = λ now. now.n0 ≤ now.segs;
+  sd-measure = λ now. now.segs - now.n0;
+  slc = λ now.
+    (length now.recon.old ≡ length now.args.recon.old)
+    × (now.s ≤ now.args.dy);
+  slc-measure = λ now. now.args.dy - now.s;
+  fwd = λ now. now.n1 ≤ now.segs;
+  fwd-measure = λ now. now.segs - now.n1;
+  bwd = λ now.
+    (length now.recon.old ≡ length now.args.recon.old)
+    × (now.n2 ≤ now.segs);
+  bwd-measure = λ now. now.segs - now.n2;
+}

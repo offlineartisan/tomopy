@@ -1,0 +1,15 @@
+{
+  "slug": "tomopy_libtomo",
+  "repo": "https://github.com/tomopy/tomopy",
+  "upstream_commit": "d96d857e37bcbd94b20db5b99a1c47275db83fbd",
+  "license": "BSD-3-Clause",
+  "compiler": "gcc (GCC) 16.2.1 20260810",
+  "flags": "-std=c11 -O2 -fno-fast-math -ffp-contract=off -lm",
+  "driver": "oracle/gen_oracle.c",
+  "contract": "Regime B (0 ULP bit-exact IEEE-754 binary32 parity vs upstream libtomo/recon/{utils,project,fbp,art}.c)",
+  "fixtures": [
+    "Case 1: 2x64x64 Shepp-Logan phantom, 45 angles -> sino_2x45x64 (project), fbp_2x64x64 (fbp, per-slice center), art3_2x64x64 (3-iter ART)",
+    "Case 2: 1x128x128 Shepp-Logan phantom, 90 angles -> sino_1x90x128 (project), fbp_1x128x128 (fbp), art2_1x128x128 (2-iter ART)",
+    "Case 3: 1x32x32 zero/silence phantom -> zero_fbp_1x32x32"
+  ]
+}

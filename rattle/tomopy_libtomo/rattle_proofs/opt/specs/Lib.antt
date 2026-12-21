@@ -1,0 +1,5 @@
+-- Exact IEEE-754 binary32 (`f32x8`) SIMD lane specifications for `tomopy_libtomo_opt`.
+-- Re-exports shared scalar specs from `tomopy_libtomo_base` and SIMD lane helpers from `dsp_core`.
+
+pub from Rattle.dsp_core.specs use clane_f32, lane_f32
+pub from Rattle.tomopy_libtomo_base.specs use mid_grid32, ray_coord32, ray_mac32, seg_dist32

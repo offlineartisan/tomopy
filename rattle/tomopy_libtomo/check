@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+APP="$ROOT/dsp_flow/tomopy_libtomo/gedk_app"
+ORACLE="$ROOT/dsp_flow/tomopy_libtomo/oracle"
+PROTO="$ROOT/prototypes"
+
+echo "=== [1/7] Oracle SHA-256 integrity check ==="
+(cd "$ORACLE" && sha256sum -c sha256sums.txt)
+
+echo "=== [2/7] Zero-escape check (prototypes/tomopy_libtomo/ and prototypes/dsp_core/) ==="
+if grep -rnE '\b(axiom|postulate|sorry|admit|unproved)\b|proved\s*=\s*False' "$PROTO/tomopy_libtomo/" "$PROTO/dsp_core/"; then
+    echo "FAIL: forbidden proof keyword found" >&2
+    exit 1
+fi
+echo "OK: 0 forbidden proof tokens"
+
+echo "=== [3/7] Bazel proofs & unit tests (--nocache_test_results) ==="
+(cd "$PROTO" && bazel test //tomopy_libtomo/... //dsp_core/... --nocache_test_results && bazel build //tomopy_libtomo:tomopy_libtomo_bridge //tomopy_libtomo:libtomopy_libtomo_rattle.so)
+
+echo "=== [4/7] cargo fmt --check ==="
+(cd "$APP" && cargo fmt --check)
+
+echo "=== [5/7] Default zero-Rattle offline pure-Rust tests ==="
+(cd "$APP" && cargo test --offline --release)
+
+echo "=== [6/7] Rattle-enabled parity across all TOMOPY_RATTLE modes ==="
+for mode in rust base all opt project fbp art; do
+    echo "  -> TOMOPY_RATTLE=$mode"
+    (cd "$APP" && TOMOPY_RATTLE="$mode" cargo test --offline --release --features rattle)
+done
+
+echo "=== [7/7] Snapshot intact check ==="
+test -f "$APP/orig_snapshot/dsp.rs"
+
+echo "=== ALL TOMOPY_LIBTOMO CHECKS PASSED ==="

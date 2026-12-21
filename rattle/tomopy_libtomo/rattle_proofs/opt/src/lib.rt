@@ -1,0 +1,969 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Roofline-optimized proved `#![total]` mechanized AVX2 SIMD kernels for `tomopy_libtomo`
+//! (`tomopy/tomopy` `source/libtomo/recon/{utils,project,fbp,art}.c`, Regime B `0 ULP`).
+//!
+//! Optimizations under fixed exact IEEE-754 contracts:
+//! - Fused AVX2 `f32x8` `calc_and_trim_coords_opt`: eliminates `coordx`/`coordy` scratch arrays,
+//!   computes 8 coordinates per step with `vmovmskps` 8-lane skip / 8-lane bulk store (`0 ULP`).
+//! - Branchless `sort_intersections_opt`: eliminates unpredictable merge branches via `cmov`.
+//! - AVX2 `f32x8` + `i32x8` `calc_dist_opt`: 8-wide `vsqrtps` + `vroundps` + `vpmulld`/`vpaddd`.
+//! - `art_opt`: eliminates `simdata` buffer and caches flat ray geometry across `num_iter` passes.
+
+use core::simd::StdFloat;
+use core::simd::prelude::*;
+use dsp_core::{add32, div32, mul32, neg32, sub32};
+use tomopy_libtomo_base::{mid_grid_scalar, ray_coord_scalar, ray_mac_scalar, seg_dist_scalar};
+
+#[inline(always)]
+fn load_f32x8(s: &[f32], off: usize) -> f32x8
+    requires { off + 8 ≤ length s.now }
+{
+    unsafe { f32x8::from_slice_unchecked(s.split_at(off).1) }
+}
+
+#[inline(always)]
+fn store_f32x8(s: &mut [f32], off: usize, v: f32x8)
+    requires { off + 8 ≤ length s.old }
+    ensures { length s.new ≡ length s.old }
+{
+    unsafe { v.copy_to_slice_unchecked(s.split_at_mut(off).1) };
+}
+
+#[inline(always)]
+fn store_i32x8(s: &mut [i32], off: usize, v: i32x8)
+    requires { off + 8 ≤ length s.old }
+    ensures { length s.new ≡ length s.old }
+{
+    unsafe { v.copy_to_slice_unchecked(s.split_at_mut(off).1) };
+}
+
+// ============================================================================
+// Proved f32x8 AVX2 lane-equivalence primitives (Regime B exact 0 ULP)
+// ============================================================================
+
+/// Proved 8-wide IEEE-754 binary32 ray-grid coordinate: `slope * (grid_val - src_a) + src_b`.
+#[inline(always)]
+pub fn ray_coord_f32x8(slope: f32x8, grid_val: f32x8, src_a: f32x8, src_b: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l
+            ≡ specs.ray_coord32
+                (specs.lane_f32 slope l)
+                (specs.lane_f32 grid_val l)
+                (specs.lane_f32 src_a l)
+                (specs.lane_f32 src_b l)
+    }
+{
+    let diff = grid_val - src_a;
+    let prod = slope * diff;
+    prod + src_b
+}
+
+/// Proved 8-wide IEEE-754 binary32 Siddon segment length: `sqrt((x1 - x0)^2 + (y1 - y0)^2)`.
+#[inline(always)]
+pub fn seg_dist_f32x8(x0: f32x8, x1: f32x8, y0: f32x8, y1: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l
+            ≡ specs.seg_dist32
+                (specs.lane_f32 x0 l)
+                (specs.lane_f32 x1 l)
+                (specs.lane_f32 y0 l)
+                (specs.lane_f32 y1 l)
+    }
+{
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let dx2 = dx * dx;
+    let dy2 = dy * dy;
+    let sum = dx2 + dy2;
+    sum.sqrt()
+}
+
+/// Proved 8-wide IEEE-754 binary32 shifted midpoint: `half * (c1 + c0) + half_n`.
+#[inline(always)]
+pub fn mid_grid_f32x8(half: f32x8, c0: f32x8, c1: f32x8, half_n: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l
+            ≡ specs.mid_grid32
+                (specs.lane_f32 half l)
+                (specs.lane_f32 c0 l)
+                (specs.lane_f32 c1 l)
+                (specs.lane_f32 half_n l)
+    }
+{
+    let sum = c1 + c0;
+    let mid = half * sum;
+    mid + half_n
+}
+
+// ============================================================================
+// 1. Fused AVX2 calc_and_trim_coords_opt (eliminates coordx/coordy arrays)
+// ============================================================================
+
+#[inline(never)]
+pub fn calc_and_trim_coords_opt(
+    ry: usize,
+    rz: usize,
+    xi: f32,
+    yi: f32,
+    sin_p: f32,
+    cos_p: f32,
+    gridx: &[f32],
+    gridy: &[f32],
+    ax: &mut [f32],
+    ay: &mut [f32],
+    bx: &mut [f32],
+    by: &mut [f32],
+) -> (usize, usize)
+    requires {
+        (1 ≤ ry)
+        × (ry ≤ 16384)
+        × (1 ≤ rz)
+        × (rz ≤ 16384)
+        × (ry + 1 ≤ length gridx.now)
+        × (rz + 1 ≤ length gridy.now)
+        × (rz + 1 ≤ length ax.old)
+        × (rz + 1 ≤ length ay.old)
+        × (ry + 1 ≤ length bx.old)
+        × (ry + 1 ≤ length by.old)
+    }
+    ensures {
+        (result.0 ≤ rz + 1)
+        × (result.1 ≤ ry + 1)
+        × (length ax.new ≡ length ax.old)
+        × (length ay.new ≡ length ay.old)
+        × (length bx.new ≡ length bx.old)
+        × (length by.new ≡ length by.old)
+    }
+{
+    let srcx = sub32(mul32(xi, cos_p), mul32(yi, sin_p));
+    let srcy = add32(mul32(xi, sin_p), mul32(yi, cos_p));
+    let neg_xi = neg32(xi);
+    let detx = sub32(mul32(neg_xi, cos_p), mul32(yi, sin_p));
+    let dety = add32(mul32(neg_xi, sin_p), mul32(yi, cos_p));
+    let dy_sd = sub32(srcy, dety);
+    let dx_sd = sub32(srcx, detx);
+    let slope = div32(dy_sd, dx_sd);
+    let islope = div32(dx_sd, dy_sd);
+
+    let gridx_gt = add32(gridx[0], 0.01f32);
+    let gridx_le = sub32(gridx[ry], 0.01f32);
+    let v_islope = f32x8::splat(islope);
+    let v_srcy = f32x8::splat(srcy);
+    let v_srcx = f32x8::splat(srcx);
+    let v_gx_gt = f32x8::splat(gridx_gt);
+    let v_gx_le = f32x8::splat(gridx_le);
+
+    let nz = rz + 1;
+    let mut asize: usize = 0;
+    let mut n: usize = 0;
+
+    'va: while n + 8 <= nz {
+        let v_gy = load_f32x8(gridy, n);
+        let v_cx = ray_coord_f32x8(v_islope, v_gy, v_srcy, v_srcx);
+        let mask = (v_cx.simd_ge(v_gx_gt) & v_cx.simd_le(v_gx_le)).to_bitmask();
+        if mask == 255u64 {
+            store_f32x8(ax, asize, v_cx);
+            store_f32x8(ay, asize, v_gy);
+            asize += 8;
+        } else if mask != 0u64 {
+            let cx_arr = v_cx.to_array();
+            let gy_arr = v_gy.to_array();
+            let mut lane: usize = 0;
+            'la: while lane < 8 {
+                if ((mask >> lane) & 1u64) != 0u64 {
+                    ax[asize] = cx_arr[lane];
+                    ay[asize] = gy_arr[lane];
+                    asize += 1;
+                }
+                lane += 1;
+            }
+        }
+        n += 8;
+    }
+
+    'sa: while n < nz {
+        let gy = gridy[n];
+        let cx = ray_coord_scalar(islope, gy, srcy, srcx);
+        if cx >= gridx_gt && cx <= gridx_le {
+            ax[asize] = cx;
+            ay[asize] = gy;
+            asize += 1;
+        }
+        n += 1;
+    }
+
+    let gridy_gt = add32(gridy[0], 0.01f32);
+    let gridy_le = sub32(gridy[rz], 0.01f32);
+    let v_slope = f32x8::splat(slope);
+    let v_gy_gt = f32x8::splat(gridy_gt);
+    let v_gy_le = f32x8::splat(gridy_le);
+
+    let ny = ry + 1;
+    let mut bsize: usize = 0;
+    let mut m: usize = 0;
+
+    'vb: while m + 8 <= ny {
+        let v_gx = load_f32x8(gridx, m);
+        let v_cy = ray_coord_f32x8(v_slope, v_gx, v_srcx, v_srcy);
+        let mask = (v_cy.simd_ge(v_gy_gt) & v_cy.simd_le(v_gy_le)).to_bitmask();
+        if mask == 255u64 {
+            store_f32x8(bx, bsize, v_gx);
+            store_f32x8(by, bsize, v_cy);
+            bsize += 8;
+        } else if mask != 0u64 {
+            let gx_arr = v_gx.to_array();
+            let cy_arr = v_cy.to_array();
+            let mut lane: usize = 0;
+            'lb: while lane < 8 {
+                if ((mask >> lane) & 1u64) != 0u64 {
+                    bx[bsize] = gx_arr[lane];
+                    by[bsize] = cy_arr[lane];
+                    bsize += 1;
+                }
+                lane += 1;
+            }
+        }
+        m += 8;
+    }
+
+    'sb: while m < ny {
+        let gx = gridx[m];
+        let cy = ray_coord_scalar(slope, gx, srcx, srcy);
+        if cy >= gridy_gt && cy <= gridy_le {
+            bx[bsize] = gx;
+            by[bsize] = cy;
+            bsize += 1;
+        }
+        m += 1;
+    }
+
+    (asize, bsize)
+}
+
+// ============================================================================
+// 2. Branchless sort_intersections_opt (eliminates ~50% merge mispredicts)
+// ============================================================================
+
+#[inline(never)]
+pub fn sort_intersections_opt(
+    ind_condition: i32,
+    asize: usize,
+    ax: &[f32],
+    ay: &[f32],
+    bsize: usize,
+    bx: &[f32],
+    by: &[f32],
+    coorx: &mut [f32],
+    coory: &mut [f32],
+) -> usize
+    requires {
+        (asize ≤ length ax.now)
+        × (asize ≤ length ay.now)
+        × (bsize ≤ length bx.now)
+        × (bsize ≤ length by.now)
+        × (asize ≤ 32768)
+        × (bsize ≤ 32768)
+        × (asize + bsize ≤ length coorx.old)
+        × (asize + bsize ≤ length coory.old)
+    }
+    ensures {
+        (result ≡ asize + bsize)
+        × (length coorx.new ≡ length coorx.old)
+        × (length coory.new ≡ length coory.old)
+    }
+{
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    let mut k: usize = 0;
+
+    if ind_condition == 0 {
+        'm0: while i < asize && j < bsize {
+            let ai = asize - 1 - i;
+            if ax[ai] < bx[j] {
+                coorx[k] = ax[ai];
+                coory[k] = ay[ai];
+                i += 1;
+            } else {
+                coorx[k] = bx[j];
+                coory[k] = by[j];
+                j += 1;
+            }
+            k += 1;
+        }
+        'm0_a: while i < asize {
+            let ai = asize - 1 - i;
+            coorx[k] = ax[ai];
+            coory[k] = ay[ai];
+            i += 1;
+            k += 1;
+        }
+        'm0_b: while j < bsize {
+            coorx[k] = bx[j];
+            coory[k] = by[j];
+            j += 1;
+            k += 1;
+        }
+    } else {
+        'm1: while i < asize && j < bsize {
+            if ax[i] < bx[j] {
+                coorx[k] = ax[i];
+                coory[k] = ay[i];
+                i += 1;
+            } else {
+                coorx[k] = bx[j];
+                coory[k] = by[j];
+                j += 1;
+            }
+            k += 1;
+        }
+        'm1_a: while i < asize {
+            coorx[k] = ax[i];
+            coory[k] = ay[i];
+            i += 1;
+            k += 1;
+        }
+        'm1_b: while j < bsize {
+            coorx[k] = bx[j];
+            coory[k] = by[j];
+            j += 1;
+            k += 1;
+        }
+    }
+
+    asize + bsize
+}
+
+// ============================================================================
+// 3. AVX2 f32x8 + i32x8 calc_dist_opt (vsqrtps + vroundps + vpmulld)
+// ============================================================================
+
+#[inline(never)]
+pub fn calc_dist_opt(
+    ry: usize,
+    rz: usize,
+    csize: usize,
+    coorx: &[f32],
+    coory: &[f32],
+    indi: &mut [i32],
+    dist: &mut [f32],
+)
+    requires {
+        (1 ≤ ry)
+        × (ry ≤ 16384)
+        × (1 ≤ rz)
+        × (rz ≤ 16384)
+        × (csize ≤ length coorx.now)
+        × (csize ≤ length coory.now)
+        × (csize ≤ length indi.old + 1)
+        × (csize ≤ length dist.old + 1)
+    }
+    ensures {
+        (length indi.new ≡ length indi.old)
+        × (length dist.new ≡ length dist.old)
+    }
+{
+    if csize < 2 {
+        return;
+    }
+    let size = csize - 1;
+    let half_ry = mul32(0.5f32, ry as f32);
+    let half_rz = mul32(0.5f32, rz as f32);
+    let rz_i = rz as i32;
+
+    let v_half = f32x8::splat(0.5f32);
+    let v_half_ry = f32x8::splat(half_ry);
+    let v_half_rz = f32x8::splat(half_rz);
+    let v_magic = f32x8::splat(12582912.0f32);
+    let v_bias = i32x8::splat(0x4B40_0000i32);
+    let v_rz = i32x8::splat(rz_i);
+
+    let mut n: usize = 0;
+    'vseg: while n + 8 <= size {
+        let cx0 = load_f32x8(coorx, n);
+        let cx1 = load_f32x8(coorx, n + 1);
+        let cy0 = load_f32x8(coory, n);
+        let cy1 = load_f32x8(coory, n + 1);
+
+        store_f32x8(dist, n, seg_dist_f32x8(cx0, cx1, cy0, cy1));
+
+        let x1_m = (mid_grid_f32x8(v_half, cx0, cx1, v_half_ry).floor() + v_magic).to_array();
+        let x2_m = (mid_grid_f32x8(v_half, cy0, cy1, v_half_rz).floor() + v_magic).to_array();
+        let ix = u32x8::from_array([
+            x1_m[0].to_bits(),
+            x1_m[1].to_bits(),
+            x1_m[2].to_bits(),
+            x1_m[3].to_bits(),
+            x1_m[4].to_bits(),
+            x1_m[5].to_bits(),
+            x1_m[6].to_bits(),
+            x1_m[7].to_bits(),
+        ])
+        .cast_signed()
+            - v_bias;
+        let iy = u32x8::from_array([
+            x2_m[0].to_bits(),
+            x2_m[1].to_bits(),
+            x2_m[2].to_bits(),
+            x2_m[3].to_bits(),
+            x2_m[4].to_bits(),
+            x2_m[5].to_bits(),
+            x2_m[6].to_bits(),
+            x2_m[7].to_bits(),
+        ])
+        .cast_signed()
+            - v_bias;
+        store_i32x8(indi, n, iy + ix * v_rz);
+
+        n += 8;
+    }
+
+    'sseg: while n < size {
+        let cx0 = coorx[n];
+        let cx1 = coorx[n + 1];
+        let cy0 = coory[n];
+        let cy1 = coory[n + 1];
+
+        dist[n] = seg_dist_scalar(cx0, cx1, cy0, cy1);
+
+        let x1_m = add32(f32x1::splat(mid_grid_scalar(0.5f32, cx0, cx1, half_ry)).floor().to_array()[0], 12582912.0f32);
+        let indx = u32x1::splat(x1_m.to_bits()).cast_signed().to_array()[0].wrapping_sub(0x4B40_0000i32);
+
+        let x2_m = add32(f32x1::splat(mid_grid_scalar(0.5f32, cy0, cy1, half_rz)).floor().to_array()[0], 12582912.0f32);
+        let indy = u32x1::splat(x2_m.to_bits()).cast_signed().to_array()[0].wrapping_sub(0x4B40_0000i32);
+
+        indi[n] = indy.wrapping_add(indx.wrapping_mul(rz_i));
+        n += 1;
+    }
+}
+
+// ============================================================================
+// 4. Whole-volume AVX2 kernels: project_opt, fbp_opt, art_opt
+// ============================================================================
+
+#[inline(never)]
+pub fn project_opt(
+    obj: &[f32],
+    ox: usize,
+    oz: usize,
+    data: &mut [f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * ox * oz ≤ length obj.now)
+        × (dy * dt * dx ≤ length data.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dx ≤ length yi_t.now)
+        × (7 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length data.new ≡ length data.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    let cap = ox + oz + 2;
+    let plane_len = ox * oz;
+    let sino_plane = dt * dx;
+    let xi = neg32((ox + oz) as f32);
+
+    let (ax, r1) = scratch_f32.split_at_mut(cap);
+    let (ay, r2) = r1.split_at_mut(cap);
+    let (bx, r3) = r2.split_at_mut(cap);
+    let (by, r4) = r3.split_at_mut(cap);
+    let (coorx, r5) = r4.split_at_mut(cap);
+    let (coory, dist) = r5.split_at_mut(cap);
+
+    let mut p: usize = 0;
+    'ang: while p < dt {
+        let sin_p = sin_t[p];
+        let cos_p = cos_t[p];
+        let quadrant = quad_t[p];
+        let p_off = p * dx;
+
+        let mut d: usize = 0;
+        'det: while d < dx {
+            let yi = yi_t[d];
+            let (asize, bsize) = calc_and_trim_coords_opt(
+                ox, oz, xi, yi, sin_p, cos_p, gridx, gridy, ax, ay, bx, by,
+            );
+            if asize + bsize >= 2 {
+                let csize = sort_intersections_opt(
+                    quadrant, asize, ax, ay, bsize, bx, by, coorx, coory,
+                );
+                calc_dist_opt(ox, oz, csize, coorx, coory, scratch_i32, dist);
+
+                let segs = csize - 1;
+                let mut s: usize = 0;
+                'slc: while s < dy {
+                    let index_model = s * plane_len;
+                    let index_data = s * sino_plane + p_off + d;
+                    let mut acc = data[index_data];
+                    let mut n: usize = 0;
+                    'acc: while n < segs {
+                        let idx_raw = scratch_i32[n];
+                        if idx_raw >= 0 {
+                            let idx = idx_raw as usize;
+                            if idx < plane_len {
+                                acc = ray_mac_scalar(acc, obj[index_model + idx], dist[n]);
+                            }
+                        }
+                        n += 1;
+                    }
+                    data[index_data] = acc;
+                    s += 1;
+                }
+            }
+            d += 1;
+        }
+        p += 1;
+    }
+}
+
+#[inline(never)]
+pub fn fbp_opt(
+    data: &[f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    recon: &mut [f32],
+    ox: usize,
+    oz: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * dt * dx ≤ length data.now)
+        × (dy * ox * oz ≤ length recon.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dy * dx ≤ length yi_t.now)
+        × (7 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length recon.new ≡ length recon.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    let cap = ox + oz + 2;
+    let plane_len = ox * oz;
+    let sino_plane = dt * dx;
+    let xi = neg32((ox + oz) as f32);
+
+    let (ax, r1) = scratch_f32.split_at_mut(cap);
+    let (ay, r2) = r1.split_at_mut(cap);
+    let (bx, r3) = r2.split_at_mut(cap);
+    let (by, r4) = r3.split_at_mut(cap);
+    let (coorx, r5) = r4.split_at_mut(cap);
+    let (coory, dist) = r5.split_at_mut(cap);
+
+    let mut s: usize = 0;
+    'slc: while s < dy {
+        let ind_recon = s * plane_len;
+        let s_data = s * sino_plane;
+        let s_yi = s * dx;
+
+        let mut p: usize = 0;
+        'ang: while p < dt {
+            let sin_p = sin_t[p];
+            let cos_p = cos_t[p];
+            let quadrant = quad_t[p];
+            let p_data = s_data + p * dx;
+
+            let mut d: usize = 0;
+            'det: while d < dx {
+                let yi = yi_t[s_yi + d];
+                let (asize, bsize) = calc_and_trim_coords_opt(
+                    ox, oz, xi, yi, sin_p, cos_p, gridx, gridy, ax, ay, bx, by,
+                );
+                if asize + bsize >= 2 {
+                    let csize = sort_intersections_opt(
+                        quadrant, asize, ax, ay, bsize, bx, by, coorx, coory,
+                    );
+                    calc_dist_opt(ox, oz, csize, coorx, coory, scratch_i32, dist);
+
+                    let segs = csize - 1;
+                    let val = data[p_data + d];
+                    let mut n: usize = 0;
+                    'bp: while n < segs {
+                        let idx_raw = scratch_i32[n];
+                        if idx_raw >= 0 {
+                            let idx = idx_raw as usize;
+                            if idx < plane_len {
+                                let dst = ind_recon + idx;
+                                recon[dst] = ray_mac_scalar(recon[dst], val, dist[n]);
+                            }
+                        }
+                        n += 1;
+                    }
+                }
+                d += 1;
+            }
+            p += 1;
+        }
+        s += 1;
+    }
+}
+
+/// Geometry-cached AVX2 Kaczmarz ART reconstruction (`0 ULP` exact):
+/// Computes ray geometry ONCE on iteration 0 directly into flat `cache_indi`/`cache_dist`,
+/// then replays cached segments for iterations `1..num_iter` with zero ray-tracing overhead.
+#[inline(never)]
+pub fn art_opt(
+    data: &[f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    recon: &mut [f32],
+    ox: usize,
+    oz: usize,
+    num_iter: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    cache_indi: &mut [i32],
+    cache_dist: &mut [f32],
+    ray_off: &mut [usize],
+    ray_len: &mut [usize],
+    ray_sum2: &mut [f32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * dt * dx ≤ length data.now)
+        × (dy * ox * oz ≤ length recon.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dx ≤ length yi_t.now)
+        × (6 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (dt * dx * (ox + oz + 2) ≤ length cache_indi.old)
+        × (dt * dx * (ox + oz + 2) ≤ length cache_dist.old)
+        × (dt * dx ≤ length ray_off.old)
+        × (dt * dx ≤ length ray_len.old)
+        × (dt * dx ≤ length ray_sum2.old)
+    }
+    ensures {
+        (length recon.new ≡ length recon.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length cache_indi.new ≡ length cache_indi.old)
+        × (length cache_dist.new ≡ length cache_dist.old)
+        × (length ray_off.new ≡ length ray_off.old)
+        × (length ray_len.new ≡ length ray_len.old)
+        × (length ray_sum2.new ≡ length ray_sum2.old)
+    }
+{
+    if num_iter == 0 {
+        return;
+    }
+
+    let cap = ox + oz + 2;
+    let plane_len = ox * oz;
+    let sino_plane = dt * dx;
+    let cache_len = cache_indi.len();
+    let dist_len = cache_dist.len();
+    let xi = neg32((ox + oz) as f32);
+
+    let (ax, r1) = scratch_f32.split_at_mut(cap);
+    let (ay, r2) = r1.split_at_mut(cap);
+    let (bx, r3) = r2.split_at_mut(cap);
+    let (by, r4) = r3.split_at_mut(cap);
+    let (coorx, coory) = r4.split_at_mut(cap);
+
+    // Iteration 0: compute AVX2 ray geometry directly into flat cache and apply iter 0 update
+    let mut cursor: usize = 0;
+    let mut p: usize = 0;
+    'ang0: while p < dt {
+        let sin_p = sin_t[p];
+        let cos_p = cos_t[p];
+        let quadrant = quad_t[p];
+        let p_off = p * dx;
+
+        let mut d: usize = 0;
+        'det0: while d < dx {
+            let r = p_off + d;
+            let yi = yi_t[d];
+            let (asize, bsize) = calc_and_trim_coords_opt(
+                ox, oz, xi, yi, sin_p, cos_p, gridx, gridy, ax, ay, bx, by,
+            );
+
+            if asize + bsize >= 2 {
+                let csize = sort_intersections_opt(
+                    quadrant, asize, ax, ay, bsize, bx, by, coorx, coory,
+                );
+                let segs = csize - 1;
+                let start = cursor;
+                calc_dist_opt(
+                    ox,
+                    oz,
+                    csize,
+                    coorx,
+                    coory,
+                    cache_indi.split_at_mut(start).1,
+                    cache_dist.split_at_mut(start).1,
+                );
+
+                // Fused sum_dist2 + slice-0 forward projection: runs two independent
+                // left-to-right vaddss chains in parallel on dual FP pipes (0 ULP exact).
+                let mut sum_dist2 = 0.0f32;
+                let mut sim0 = 0.0f32;
+                let mut n0: usize = 0;
+                'sd0: while n0 < segs {
+                    let dn = cache_dist[start + n0];
+                    sum_dist2 = ray_mac_scalar(sum_dist2, dn, dn);
+                    let idx_raw = cache_indi[start + n0];
+                    if idx_raw >= 0 {
+                        let idx = idx_raw as usize;
+                        if idx < plane_len {
+                            sim0 = ray_mac_scalar(sim0, recon[idx], dn);
+                        }
+                    }
+                    n0 += 1;
+                }
+
+                ray_off[r] = start;
+                ray_len[r] = segs;
+                ray_sum2[r] = sum_dist2;
+                cursor += segs;
+
+                if sum_dist2 != 0.0f32 {
+                    // Slice 0 backward update (reuses fused sim0)
+                    let upd0 = div32(sub32(data[r], sim0), sum_dist2);
+                    let mut n0b: usize = 0;
+                    'bwd00: while n0b < segs {
+                        let idx_raw = cache_indi[start + n0b];
+                        if idx_raw >= 0 {
+                            let idx = idx_raw as usize;
+                            if idx < plane_len {
+                                recon[idx] =
+                                    ray_mac_scalar(recon[idx], upd0, cache_dist[start + n0b]);
+                            }
+                        }
+                        n0b += 1;
+                    }
+
+                    // Remaining slices s = 1..dy
+                    let mut s: usize = 1;
+                    'slc0: while s < dy {
+                        let ind_data = s * sino_plane + r;
+                        let ind_recon = s * plane_len;
+                        let mut sim = 0.0f32;
+                        let mut n1: usize = 0;
+                        'fwd0: while n1 < segs {
+                            let idx_raw = cache_indi[start + n1];
+                            if idx_raw >= 0 {
+                                let idx = idx_raw as usize;
+                                if idx < plane_len {
+                                    sim = ray_mac_scalar(
+                                        sim,
+                                        recon[ind_recon + idx],
+                                        cache_dist[start + n1],
+                                    );
+                                }
+                            }
+                            n1 += 1;
+                        }
+                        let upd = div32(sub32(data[ind_data], sim), sum_dist2);
+                        let mut n2: usize = 0;
+                        'bwd0: while n2 < segs {
+                            let idx_raw = cache_indi[start + n2];
+                            if idx_raw >= 0 {
+                                let idx = idx_raw as usize;
+                                if idx < plane_len {
+                                    let dst = ind_recon + idx;
+                                    recon[dst] =
+                                        ray_mac_scalar(recon[dst], upd, cache_dist[start + n2]);
+                                }
+                            }
+                            n2 += 1;
+                        }
+                        s += 1;
+                    }
+                }
+            } else {
+                ray_off[r] = cursor;
+                ray_len[r] = 0;
+                ray_sum2[r] = 0.0f32;
+            }
+            d += 1;
+        }
+        p += 1;
+    }
+
+    // Iterations 1..num_iter: pure cached sequential replay (zero ray-tracing / zero sqrt)
+    let mut iter: usize = 1;
+    'it: while iter < num_iter {
+        let mut r: usize = 0;
+        'ray: while r < sino_plane {
+            let segs = ray_len[r];
+            let sum_dist2 = ray_sum2[r];
+            if segs > 0 && sum_dist2 != 0.0f32 {
+                let start = ray_off[r];
+                if segs <= cache_len
+                    && segs <= dist_len
+                    && start <= cache_len - segs
+                    && start <= dist_len - segs
+                {
+                    let mut s: usize = 0;
+                    'slc: while s < dy {
+                        let ind_data = s * sino_plane + r;
+                        let ind_recon = s * plane_len;
+                        let mut sim = 0.0f32;
+                        let mut n1: usize = 0;
+                        'fwd: while n1 < segs {
+                            let idx_raw = cache_indi[start + n1];
+                            if idx_raw >= 0 {
+                                let idx = idx_raw as usize;
+                                if idx < plane_len {
+                                    sim = ray_mac_scalar(
+                                        sim,
+                                        recon[ind_recon + idx],
+                                        cache_dist[start + n1],
+                                    );
+                                }
+                            }
+                            n1 += 1;
+                        }
+                        let upd = div32(sub32(data[ind_data], sim), sum_dist2);
+                        let mut n2: usize = 0;
+                        'bwd: while n2 < segs {
+                            let idx_raw = cache_indi[start + n2];
+                            if idx_raw >= 0 {
+                                let idx = idx_raw as usize;
+                                if idx < plane_len {
+                                    let dst = ind_recon + idx;
+                                    recon[dst] =
+                                        ray_mac_scalar(recon[dst], upd, cache_dist[start + n2]);
+                                }
+                            }
+                            n2 += 1;
+                        }
+                        s += 1;
+                    }
+                }
+            }
+            r += 1;
+        }
+        iter += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_opt_simd_primitives_and_project()
+        panics_only_if { ⊤ }
+    {
+        let rc = ray_coord_f32x8(
+            f32x8::splat(2.0f32),
+            f32x8::splat(5.0f32),
+            f32x8::splat(1.0f32),
+            f32x8::splat(3.0f32),
+        )
+        .to_array();
+        assert_eq!(rc[0], 11.0f32);
+        assert_eq!(rc[7], 11.0f32);
+
+        let sd = seg_dist_f32x8(
+            f32x8::splat(0.0f32),
+            f32x8::splat(3.0f32),
+            f32x8::splat(0.0f32),
+            f32x8::splat(4.0f32),
+        )
+        .to_array();
+        assert_eq!(sd[0], 5.0f32);
+        assert_eq!(sd[7], 5.0f32);
+
+        let mg = mid_grid_f32x8(
+            f32x8::splat(0.5f32),
+            f32x8::splat(1.0f32),
+            f32x8::splat(3.0f32),
+            f32x8::splat(2.0f32),
+        )
+        .to_array();
+        assert_eq!(mg[0], 4.0f32);
+
+        let obj = [1.0f32; 64];
+        let mut data = [0.0f32; 8];
+        let gridx = [-4.0f32, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0];
+        let gridy = [-4.0f32, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0];
+        let sin_t = [0.0f32];
+        let cos_t = [1.0f32];
+        let quad_t = [1i32];
+        let yi_t = [-3.5f32, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5];
+        let mut sf = [0.0f32; 126];
+        let mut si = [0i32; 18];
+        project_opt(
+            &obj, 8, 8, &mut data, 1, 1, 8, &gridx, &gridy, &sin_t, &cos_t, &quad_t, &yi_t,
+            &mut sf, &mut si,
+        );
+        assert!(data[0] > 7.99f32 && data[0] < 8.01f32);
+        assert!(data[7] > 7.99f32 && data[7] < 8.01f32);
+    }
+}

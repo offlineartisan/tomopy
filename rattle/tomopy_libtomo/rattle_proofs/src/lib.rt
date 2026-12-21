@@ -1,0 +1,419 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for proved `tomopy_libtomo` baseline (`tomopy_libtomo_base`) and
+//! AVX2 SIMD + geometry-cached (`tomopy_libtomo_opt`) kernels.
+
+// ---- Baseline proved kernels (`tomopy_libtomo_base`) ----
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tomopy_rattle_project_base(
+    obj: &[f32],
+    ox: usize,
+    oz: usize,
+    data: &mut [f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * ox * oz ≤ length obj.now)
+        × (dy * dt * dx ≤ length data.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dx ≤ length yi_t.now)
+        × (9 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length data.new ≡ length data.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    tomopy_libtomo_base::project_base(
+        obj,
+        ox,
+        oz,
+        data,
+        dy,
+        dt,
+        dx,
+        gridx,
+        gridy,
+        sin_t,
+        cos_t,
+        quad_t,
+        yi_t,
+        scratch_f32,
+        scratch_i32,
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tomopy_rattle_fbp_base(
+    data: &[f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    recon: &mut [f32],
+    ox: usize,
+    oz: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * dt * dx ≤ length data.now)
+        × (dy * ox * oz ≤ length recon.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dy * dx ≤ length yi_t.now)
+        × (9 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length recon.new ≡ length recon.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    tomopy_libtomo_base::fbp_base(
+        data,
+        dy,
+        dt,
+        dx,
+        recon,
+        ox,
+        oz,
+        gridx,
+        gridy,
+        sin_t,
+        cos_t,
+        quad_t,
+        yi_t,
+        scratch_f32,
+        scratch_i32,
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tomopy_rattle_art_base(
+    data: &[f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    recon: &mut [f32],
+    ox: usize,
+    oz: usize,
+    num_iter: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * dt * dx ≤ length data.now)
+        × (dy * ox * oz ≤ length recon.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dx ≤ length yi_t.now)
+        × (9 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length recon.new ≡ length recon.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    tomopy_libtomo_base::art_base(
+        data,
+        dy,
+        dt,
+        dx,
+        recon,
+        ox,
+        oz,
+        num_iter,
+        gridx,
+        gridy,
+        sin_t,
+        cos_t,
+        quad_t,
+        yi_t,
+        scratch_f32,
+        scratch_i32,
+    );
+}
+
+// ---- Roofline-optimized proved AVX2 SIMD kernels (`tomopy_libtomo_opt`) ----
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tomopy_rattle_project_opt(
+    obj: &[f32],
+    ox: usize,
+    oz: usize,
+    data: &mut [f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * ox * oz ≤ length obj.now)
+        × (dy * dt * dx ≤ length data.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dx ≤ length yi_t.now)
+        × (7 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length data.new ≡ length data.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    tomopy_libtomo_opt::project_opt(
+        obj,
+        ox,
+        oz,
+        data,
+        dy,
+        dt,
+        dx,
+        gridx,
+        gridy,
+        sin_t,
+        cos_t,
+        quad_t,
+        yi_t,
+        scratch_f32,
+        scratch_i32,
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tomopy_rattle_fbp_opt(
+    data: &[f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    recon: &mut [f32],
+    ox: usize,
+    oz: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * dt * dx ≤ length data.now)
+        × (dy * ox * oz ≤ length recon.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dy * dx ≤ length yi_t.now)
+        × (7 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length recon.new ≡ length recon.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    tomopy_libtomo_opt::fbp_opt(
+        data,
+        dy,
+        dt,
+        dx,
+        recon,
+        ox,
+        oz,
+        gridx,
+        gridy,
+        sin_t,
+        cos_t,
+        quad_t,
+        yi_t,
+        scratch_f32,
+        scratch_i32,
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn tomopy_rattle_art_opt(
+    data: &[f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    recon: &mut [f32],
+    ox: usize,
+    oz: usize,
+    num_iter: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    cache_indi: &mut [i32],
+    cache_dist: &mut [f32],
+    ray_off: &mut [usize],
+    ray_len: &mut [usize],
+    ray_sum2: &mut [f32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * dt * dx ≤ length data.now)
+        × (dy * ox * oz ≤ length recon.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dx ≤ length yi_t.now)
+        × (6 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (dt * dx * (ox + oz + 2) ≤ length cache_indi.old)
+        × (dt * dx * (ox + oz + 2) ≤ length cache_dist.old)
+        × (dt * dx ≤ length ray_off.old)
+        × (dt * dx ≤ length ray_len.old)
+        × (dt * dx ≤ length ray_sum2.old)
+    }
+    ensures {
+        (length recon.new ≡ length recon.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length cache_indi.new ≡ length cache_indi.old)
+        × (length cache_dist.new ≡ length cache_dist.old)
+        × (length ray_off.new ≡ length ray_off.old)
+        × (length ray_len.new ≡ length ray_len.old)
+        × (length ray_sum2.new ≡ length ray_sum2.old)
+    }
+{
+    tomopy_libtomo_opt::art_opt(
+        data,
+        dy,
+        dt,
+        dx,
+        recon,
+        ox,
+        oz,
+        num_iter,
+        gridx,
+        gridy,
+        sin_t,
+        cos_t,
+        quad_t,
+        yi_t,
+        scratch_f32,
+        cache_indi,
+        cache_dist,
+        ray_off,
+        ray_len,
+        ray_sum2,
+    );
+}

@@ -1,0 +1,55 @@
+{
+  "slug": "tomopy_libtomo",
+  "rounds": 15,
+  "seed": 20261221,
+  "cpu": 0,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "git_commit": "7f880029561c730519f1f77d2577379d7c2d8fb1",
+  "platform": "Linux-7.3.6-11-omarchy-x86_64-with-glibc2.44",
+  "summary": {
+    "project_1x128x128_90a": {
+      "orig_us": 8498.03,
+      "orig_p95_us": 8549.13,
+      "rattle_opt_us": 3645.67,
+      "rattle_opt_p95_us": 3717.77,
+      "backport_us": 4248.94,
+      "backport_p95_us": 4291.3,
+      "rattle_speedup": 2.330992657042464,
+      "backport_speedup": 2.0000353029226114,
+      "capture_pct": 87.5674929312747
+    },
+    "fbp_1x128x128_90a": {
+      "orig_us": 9032.41,
+      "orig_p95_us": 9156.47,
+      "rattle_opt_us": 3279.29,
+      "rattle_opt_p95_us": 3435.46,
+      "backport_us": 4183.48,
+      "backport_p95_us": 4308.06,
+      "rattle_speedup": 2.7543797590332053,
+      "backport_speedup": 2.1590661363266945,
+      "capture_pct": 84.28348443974748
+    },
+    "art2_1x128x128_90a": {
+      "orig_us": 21002.02,
+      "orig_p95_us": 21259.94,
+      "rattle_opt_us": 6109.11,
+      "rattle_opt_p95_us": 6142.37,
+      "backport_us": 7194.55,
+      "backport_p95_us": 7352.85,
+      "rattle_speedup": 3.4378199115746813,
+      "backport_speedup": 2.919156861791217,
+      "capture_pct": 92.71169972825997
+    },
+    "end_to_end_sum": {
+      "orig_us": 38481.97,
+      "orig_p95_us": 38481.97,
+      "rattle_opt_us": 13004.03,
+      "rattle_opt_p95_us": 13004.03,
+      "backport_us": 15663.22,
+      "backport_p95_us": 15663.22,
+      "rattle_speedup": 2.9592341758670195,
+      "backport_speedup": 2.4568364614683316,
+      "capture_pct": 89.56277469842537
+    }
+  }
+}

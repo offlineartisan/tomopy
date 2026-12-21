@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "tomopy_libtomo_base",
+    deps = [
+        "//dsp_core",
+        "@rattle//library/std",
+    ],
+    visibility = ["//tomopy_libtomo:__subpackages__"],
+)
+
+rattle_test(
+    name = "tomopy_libtomo_base_test",
+    size = "small",
+    crate = ":tomopy_libtomo_base",
+)

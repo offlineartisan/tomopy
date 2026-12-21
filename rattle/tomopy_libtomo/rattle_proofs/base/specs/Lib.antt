@@ -1,0 +1,28 @@
+-- Exact IEEE-754 binary32 specifications for `tomopy_libtomo` (Regime B, 0 ULP).
+-- Shared by both `tomopy_libtomo_base` (scalar) and `tomopy_libtomo_opt` (AVX2 `f32x8`).
+
+from RattleIeee.Arithmetic use add, mul, sqrt, sub
+pub from RattleIeee.Float use Float, binary32, canonicalize
+
+-- Ray-grid intersection coordinate: slope * (grid_val - src_a) + src_b
+abbrev pub ray_coord32 : Float → Float → Float → Float → Float
+ray_coord32 slope grid_val src_a src_b =
+    add binary32 (mul binary32 slope (sub binary32 grid_val src_a)) src_b
+
+-- Siddon segment Euclidean length: sqrt((x1 - x0)^2 + (y1 - y0)^2)
+abbrev pub seg_dist32 : Float → Float → Float → Float → Float
+seg_dist32 x0 x1 y0 y1 =
+    sqrt binary32
+        (add binary32
+            (mul binary32 (sub binary32 x1 x0) (sub binary32 x1 x0))
+            (mul binary32 (sub binary32 y1 y0) (sub binary32 y1 y0)))
+
+-- Segment midpoint shifted into grid coordinates: half * (c1 + c0) + half_n
+abbrev pub mid_grid32 : Float → Float → Float → Float → Float
+mid_grid32 half c0 c1 half_n =
+    add binary32 (mul binary32 half (add binary32 c1 c0)) half_n
+
+-- Ray-integral multiply-accumulate (non-FMA): acc + val * dist
+abbrev pub ray_mac32 : Float → Float → Float → Float
+ray_mac32 acc val dist =
+    add binary32 acc (mul binary32 val dist)

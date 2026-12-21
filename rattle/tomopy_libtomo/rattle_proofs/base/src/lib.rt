@@ -1,0 +1,696 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Proved `#![total]` mechanized baseline kernels for `tomopy_libtomo`
+//! (`tomopy/tomopy` `source/libtomo/recon/{utils,project,fbp,art}.c`, Regime B `0 ULP`).
+
+use core::simd::prelude::*;
+use dsp_core::{add32, div32, mul32, neg32, sub32};
+
+ghost { from RattleIeee.Float use canonicalize };
+
+// ============================================================================
+// Proved exact IEEE-754 binary32 scalar primitives (Regime B, 0 ULP)
+// ============================================================================
+
+/// Exact non-FMA ray-grid intersection coordinate: `slope * (grid_val - src_a) + src_b`.
+#[inline(always)]
+pub fn ray_coord_scalar(slope: f32, grid_val: f32, src_a: f32, src_b: f32) -> f32
+    ensures { canonicalize result ≡ specs.ray_coord32 slope grid_val src_a src_b }
+{
+    add32(mul32(slope, sub32(grid_val, src_a)), src_b)
+}
+
+/// Exact non-FMA Siddon segment Euclidean length: `sqrt((x1 - x0)^2 + (y1 - y0)^2)`.
+#[inline(always)]
+pub fn seg_dist_scalar(x0: f32, x1: f32, y0: f32, y1: f32) -> f32
+    ensures { canonicalize result ≡ specs.seg_dist32 x0 x1 y0 y1 }
+{
+    let dx = sub32(x1, x0);
+    let dy = sub32(y1, y0);
+    add32(mul32(dx, dx), mul32(dy, dy)).sqrt()
+}
+
+/// Exact non-FMA midpoint shifted into grid coordinates: `half * (c1 + c0) + half_n`.
+#[inline(always)]
+pub fn mid_grid_scalar(half: f32, c0: f32, c1: f32, half_n: f32) -> f32
+    ensures { canonicalize result ≡ specs.mid_grid32 half c0 c1 half_n }
+{
+    add32(mul32(half, add32(c1, c0)), half_n)
+}
+
+/// Exact non-FMA ray multiply-accumulate: `acc + val * dist`.
+#[inline(always)]
+pub fn ray_mac_scalar(acc: f32, val: f32, dist: f32) -> f32
+    ensures { canonicalize result ≡ specs.ray_mac32 acc val dist }
+{
+    add32(acc, mul32(val, dist))
+}
+
+// ============================================================================
+// Baseline Siddon ray-tracing stages (exact port of libtomo/recon/utils.c)
+// ============================================================================
+
+#[inline(never)]
+pub fn calc_coords_base(
+    ry: usize,
+    rz: usize,
+    xi: f32,
+    yi: f32,
+    sin_p: f32,
+    cos_p: f32,
+    gridx: &[f32],
+    gridy: &[f32],
+    coordx: &mut [f32],
+    coordy: &mut [f32],
+)
+    requires {
+        (1 ≤ ry)
+        × (ry ≤ 16384)
+        × (1 ≤ rz)
+        × (rz ≤ 16384)
+        × (ry + 1 ≤ length gridx.now)
+        × (rz + 1 ≤ length gridy.now)
+        × (rz + 1 ≤ length coordx.old)
+        × (ry + 1 ≤ length coordy.old)
+    }
+    ensures {
+        (length coordx.new ≡ length coordx.old)
+        × (length coordy.new ≡ length coordy.old)
+    }
+{
+    let srcx = sub32(mul32(xi, cos_p), mul32(yi, sin_p));
+    let srcy = add32(mul32(xi, sin_p), mul32(yi, cos_p));
+    let neg_xi = neg32(xi);
+    let detx = sub32(mul32(neg_xi, cos_p), mul32(yi, sin_p));
+    let dety = add32(mul32(neg_xi, sin_p), mul32(yi, cos_p));
+    let dy_sd = sub32(srcy, dety);
+    let dx_sd = sub32(srcx, detx);
+    let slope = div32(dy_sd, dx_sd);
+    let islope = div32(dx_sd, dy_sd);
+
+    let mut n: usize = 0;
+    'cx: while n <= rz {
+        coordx[n] = ray_coord_scalar(islope, gridy[n], srcy, srcx);
+        n += 1;
+    }
+    let mut m: usize = 0;
+    'cy: while m <= ry {
+        coordy[m] = ray_coord_scalar(slope, gridx[m], srcx, srcy);
+        m += 1;
+    }
+}
+
+#[inline(never)]
+pub fn trim_coords_base(
+    ry: usize,
+    rz: usize,
+    coordx: &[f32],
+    coordy: &[f32],
+    gridx: &[f32],
+    gridy: &[f32],
+    ax: &mut [f32],
+    ay: &mut [f32],
+    bx: &mut [f32],
+    by: &mut [f32],
+) -> (usize, usize)
+    requires {
+        (1 ≤ ry)
+        × (ry ≤ 16384)
+        × (1 ≤ rz)
+        × (rz ≤ 16384)
+        × (rz + 1 ≤ length coordx.now)
+        × (ry + 1 ≤ length coordy.now)
+        × (ry + 1 ≤ length gridx.now)
+        × (rz + 1 ≤ length gridy.now)
+        × (rz + 1 ≤ length ax.old)
+        × (rz + 1 ≤ length ay.old)
+        × (ry + 1 ≤ length bx.old)
+        × (ry + 1 ≤ length by.old)
+    }
+    ensures {
+        (result.0 ≤ rz + 1)
+        × (result.1 ≤ ry + 1)
+        × (length ax.new ≡ length ax.old)
+        × (length ay.new ≡ length ay.old)
+        × (length bx.new ≡ length bx.old)
+        × (length by.new ≡ length by.old)
+    }
+{
+    let mut asize: usize = 0;
+    let mut bsize: usize = 0;
+    let gridx_gt = add32(gridx[0], 0.01f32);
+    let gridx_le = sub32(gridx[ry], 0.01f32);
+
+    let mut n: usize = 0;
+    'ta: while n <= rz {
+        let cx = coordx[n];
+        if cx >= gridx_gt && cx <= gridx_le {
+            ax[asize] = cx;
+            ay[asize] = gridy[n];
+            asize += 1;
+        }
+        n += 1;
+    }
+
+    let gridy_gt = add32(gridy[0], 0.01f32);
+    let gridy_le = sub32(gridy[rz], 0.01f32);
+
+    let mut m: usize = 0;
+    'tb: while m <= ry {
+        let cy = coordy[m];
+        if cy >= gridy_gt && cy <= gridy_le {
+            bx[bsize] = gridx[m];
+            by[bsize] = cy;
+            bsize += 1;
+        }
+        m += 1;
+    }
+
+    (asize, bsize)
+}
+
+#[inline(never)]
+pub fn sort_intersections_base(
+    ind_condition: i32,
+    asize: usize,
+    ax: &[f32],
+    ay: &[f32],
+    bsize: usize,
+    bx: &[f32],
+    by: &[f32],
+    coorx: &mut [f32],
+    coory: &mut [f32],
+) -> usize
+    requires {
+        (asize ≤ length ax.now)
+        × (asize ≤ length ay.now)
+        × (bsize ≤ length bx.now)
+        × (bsize ≤ length by.now)
+        × (asize ≤ 32768)
+        × (bsize ≤ 32768)
+        × (asize + bsize ≤ length coorx.old)
+        × (asize + bsize ≤ length coory.old)
+    }
+    ensures {
+        (result ≡ asize + bsize)
+        × (length coorx.new ≡ length coorx.old)
+        × (length coory.new ≡ length coory.old)
+    }
+{
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    let mut k: usize = 0;
+
+    if ind_condition == 0 {
+        'm0: while i < asize && j < bsize {
+            let ai = asize - 1 - i;
+            if ax[ai] < bx[j] {
+                coorx[k] = ax[ai];
+                coory[k] = ay[ai];
+                i += 1;
+            } else {
+                coorx[k] = bx[j];
+                coory[k] = by[j];
+                j += 1;
+            }
+            k += 1;
+        }
+        'm0_a: while i < asize {
+            let ai = asize - 1 - i;
+            coorx[k] = ax[ai];
+            coory[k] = ay[ai];
+            i += 1;
+            k += 1;
+        }
+        'm0_b: while j < bsize {
+            coorx[k] = bx[j];
+            coory[k] = by[j];
+            j += 1;
+            k += 1;
+        }
+    } else {
+        'm1: while i < asize && j < bsize {
+            if ax[i] < bx[j] {
+                coorx[k] = ax[i];
+                coory[k] = ay[i];
+                i += 1;
+            } else {
+                coorx[k] = bx[j];
+                coory[k] = by[j];
+                j += 1;
+            }
+            k += 1;
+        }
+        'm1_a: while i < asize {
+            coorx[k] = ax[i];
+            coory[k] = ay[i];
+            i += 1;
+            k += 1;
+        }
+        'm1_b: while j < bsize {
+            coorx[k] = bx[j];
+            coory[k] = by[j];
+            j += 1;
+            k += 1;
+        }
+    }
+
+    asize + bsize
+}
+
+#[inline(never)]
+pub fn calc_dist_base(
+    ry: usize,
+    rz: usize,
+    csize: usize,
+    coorx: &[f32],
+    coory: &[f32],
+    indi: &mut [i32],
+    dist: &mut [f32],
+)
+    requires {
+        (1 ≤ ry)
+        × (ry ≤ 16384)
+        × (1 ≤ rz)
+        × (rz ≤ 16384)
+        × (csize ≤ length coorx.now)
+        × (csize ≤ length coory.now)
+        × (csize ≤ length indi.old + 1)
+        × (csize ≤ length dist.old + 1)
+    }
+    ensures {
+        (length indi.new ≡ length indi.old)
+        × (length dist.new ≡ length dist.old)
+    }
+{
+    if csize < 2 {
+        return;
+    }
+    let size = csize - 1;
+    let half_ry = mul32(0.5f32, ry as f32);
+    let half_rz = mul32(0.5f32, rz as f32);
+    let rz_i = rz as i32;
+
+    let mut n: usize = 0;
+    'seg: while n < size {
+        let cx0 = coorx[n];
+        let cx1 = coorx[n + 1];
+        let cy0 = coory[n];
+        let cy1 = coory[n + 1];
+
+        dist[n] = seg_dist_scalar(cx0, cx1, cy0, cy1);
+
+        let x1 = mid_grid_scalar(0.5f32, cx0, cx1, half_ry);
+        let i1 = f32x1::splat(x1).cast::<i32>().to_array()[0];
+        let i1_f = i32x1::splat(i1).cast::<f32>().to_array()[0];
+        let indx = if i1_f > x1 { i1.wrapping_sub(1) } else { i1 };
+
+        let x2 = mid_grid_scalar(0.5f32, cy0, cy1, half_rz);
+        let i2 = f32x1::splat(x2).cast::<i32>().to_array()[0];
+        let i2_f = i32x1::splat(i2).cast::<f32>().to_array()[0];
+        let indy = if i2_f > x2 { i2.wrapping_sub(1) } else { i2 };
+
+        indi[n] = indy.wrapping_add(indx.wrapping_mul(rz_i));
+        n += 1;
+    }
+}
+
+// ============================================================================
+// Whole-volume baseline kernels: project_base, fbp_base, art_base
+// ============================================================================
+
+#[inline(never)]
+pub fn project_base(
+    obj: &[f32],
+    ox: usize,
+    oz: usize,
+    data: &mut [f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * ox * oz ≤ length obj.now)
+        × (dy * dt * dx ≤ length data.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dx ≤ length yi_t.now)
+        × (9 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length data.new ≡ length data.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    let cap = ox + oz + 2;
+    let plane_len = ox * oz;
+    let sino_plane = dt * dx;
+    let xi = neg32((ox + oz) as f32);
+
+    let (coordx, r1) = scratch_f32.split_at_mut(cap);
+    let (coordy, r2) = r1.split_at_mut(cap);
+    let (ax, r3) = r2.split_at_mut(cap);
+    let (ay, r4) = r3.split_at_mut(cap);
+    let (bx, r5) = r4.split_at_mut(cap);
+    let (by, r6) = r5.split_at_mut(cap);
+    let (coorx, r7) = r6.split_at_mut(cap);
+    let (coory, dist) = r7.split_at_mut(cap);
+
+    let mut p: usize = 0;
+    'ang: while p < dt {
+        let sin_p = sin_t[p];
+        let cos_p = cos_t[p];
+        let quadrant = quad_t[p];
+        let p_off = p * dx;
+
+        let mut d: usize = 0;
+        'det: while d < dx {
+            let yi = yi_t[d];
+            calc_coords_base(ox, oz, xi, yi, sin_p, cos_p, gridx, gridy, coordx, coordy);
+            let (asize, bsize) =
+                trim_coords_base(ox, oz, coordx, coordy, gridx, gridy, ax, ay, bx, by);
+            let csize =
+                sort_intersections_base(quadrant, asize, ax, ay, bsize, bx, by, coorx, coory);
+            calc_dist_base(ox, oz, csize, coorx, coory, scratch_i32, dist);
+
+            if csize >= 2 {
+                let segs = csize - 1;
+                let mut s: usize = 0;
+                'slc: while s < dy {
+                    let index_model = s * plane_len;
+                    let index_data = s * sino_plane + p_off + d;
+                    let mut acc = data[index_data];
+                    let mut n: usize = 0;
+                    'acc: while n < segs {
+                        let idx_raw = scratch_i32[n];
+                        if idx_raw >= 0 {
+                            let idx = idx_raw as usize;
+                            if idx < plane_len {
+                                acc = ray_mac_scalar(acc, obj[index_model + idx], dist[n]);
+                            }
+                        }
+                        n += 1;
+                    }
+                    data[index_data] = acc;
+                    s += 1;
+                }
+            }
+            d += 1;
+        }
+        p += 1;
+    }
+}
+
+#[inline(never)]
+pub fn fbp_base(
+    data: &[f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    recon: &mut [f32],
+    ox: usize,
+    oz: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * dt * dx ≤ length data.now)
+        × (dy * ox * oz ≤ length recon.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dy * dx ≤ length yi_t.now)
+        × (9 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length recon.new ≡ length recon.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    let cap = ox + oz + 2;
+    let plane_len = ox * oz;
+    let sino_plane = dt * dx;
+    let xi = neg32((ox + oz) as f32);
+
+    let (coordx, r1) = scratch_f32.split_at_mut(cap);
+    let (coordy, r2) = r1.split_at_mut(cap);
+    let (ax, r3) = r2.split_at_mut(cap);
+    let (ay, r4) = r3.split_at_mut(cap);
+    let (bx, r5) = r4.split_at_mut(cap);
+    let (by, r6) = r5.split_at_mut(cap);
+    let (coorx, r7) = r6.split_at_mut(cap);
+    let (coory, dist) = r7.split_at_mut(cap);
+
+    let mut s: usize = 0;
+    'slc: while s < dy {
+        let ind_recon = s * plane_len;
+        let s_data = s * sino_plane;
+        let s_yi = s * dx;
+
+        let mut p: usize = 0;
+        'ang: while p < dt {
+            let sin_p = sin_t[p];
+            let cos_p = cos_t[p];
+            let quadrant = quad_t[p];
+            let p_data = s_data + p * dx;
+
+            let mut d: usize = 0;
+            'det: while d < dx {
+                let yi = yi_t[s_yi + d];
+                calc_coords_base(ox, oz, xi, yi, sin_p, cos_p, gridx, gridy, coordx, coordy);
+                let (asize, bsize) =
+                    trim_coords_base(ox, oz, coordx, coordy, gridx, gridy, ax, ay, bx, by);
+                let csize =
+                    sort_intersections_base(quadrant, asize, ax, ay, bsize, bx, by, coorx, coory);
+                calc_dist_base(ox, oz, csize, coorx, coory, scratch_i32, dist);
+
+                if csize >= 2 {
+                    let segs = csize - 1;
+                    let val = data[p_data + d];
+                    let mut n: usize = 0;
+                    'bp: while n < segs {
+                        let idx_raw = scratch_i32[n];
+                        if idx_raw >= 0 {
+                            let idx = idx_raw as usize;
+                            if idx < plane_len {
+                                let dst = ind_recon + idx;
+                                recon[dst] = ray_mac_scalar(recon[dst], val, dist[n]);
+                            }
+                        }
+                        n += 1;
+                    }
+                }
+                d += 1;
+            }
+            p += 1;
+        }
+        s += 1;
+    }
+}
+
+#[inline(never)]
+pub fn art_base(
+    data: &[f32],
+    dy: usize,
+    dt: usize,
+    dx: usize,
+    recon: &mut [f32],
+    ox: usize,
+    oz: usize,
+    num_iter: usize,
+    gridx: &[f32],
+    gridy: &[f32],
+    sin_t: &[f32],
+    cos_t: &[f32],
+    quad_t: &[i32],
+    yi_t: &[f32],
+    scratch_f32: &mut [f32],
+    scratch_i32: &mut [i32],
+)
+    requires {
+        (1 ≤ ox)
+        × (ox ≤ 16384)
+        × (1 ≤ oz)
+        × (oz ≤ 16384)
+        × (1 ≤ dy)
+        × (dy ≤ 4096)
+        × (1 ≤ dt)
+        × (dt ≤ 16384)
+        × (1 ≤ dx)
+        × (dx ≤ 16384)
+        × (dy * dt * dx ≤ length data.now)
+        × (dy * ox * oz ≤ length recon.old)
+        × (ox + 1 ≤ length gridx.now)
+        × (oz + 1 ≤ length gridy.now)
+        × (dt ≤ length sin_t.now)
+        × (dt ≤ length cos_t.now)
+        × (dt ≤ length quad_t.now)
+        × (dx ≤ length yi_t.now)
+        × (9 * (ox + oz + 2) ≤ length scratch_f32.old)
+        × (ox + oz + 2 ≤ length scratch_i32.old)
+    }
+    ensures {
+        (length recon.new ≡ length recon.old)
+        × (length scratch_f32.new ≡ length scratch_f32.old)
+        × (length scratch_i32.new ≡ length scratch_i32.old)
+    }
+{
+    let cap = ox + oz + 2;
+    let plane_len = ox * oz;
+    let sino_plane = dt * dx;
+    let xi = neg32((ox + oz) as f32);
+
+    let (coordx, r1) = scratch_f32.split_at_mut(cap);
+    let (coordy, r2) = r1.split_at_mut(cap);
+    let (ax, r3) = r2.split_at_mut(cap);
+    let (ay, r4) = r3.split_at_mut(cap);
+    let (bx, r5) = r4.split_at_mut(cap);
+    let (by, r6) = r5.split_at_mut(cap);
+    let (coorx, r7) = r6.split_at_mut(cap);
+    let (coory, dist) = r7.split_at_mut(cap);
+
+    let mut iter: usize = 0;
+    'it: while iter < num_iter {
+        let mut p: usize = 0;
+        'ang: while p < dt {
+            let sin_p = sin_t[p];
+            let cos_p = cos_t[p];
+            let quadrant = quad_t[p];
+            let p_off = p * dx;
+
+            let mut d: usize = 0;
+            'det: while d < dx {
+                let yi = yi_t[d];
+                calc_coords_base(ox, oz, xi, yi, sin_p, cos_p, gridx, gridy, coordx, coordy);
+                let (asize, bsize) =
+                    trim_coords_base(ox, oz, coordx, coordy, gridx, gridy, ax, ay, bx, by);
+                let csize =
+                    sort_intersections_base(quadrant, asize, ax, ay, bsize, bx, by, coorx, coory);
+                calc_dist_base(ox, oz, csize, coorx, coory, scratch_i32, dist);
+
+                if csize >= 2 {
+                    let segs = csize - 1;
+                    let mut sum_dist2 = 0.0f32;
+                    let mut n0: usize = 0;
+                    'sd: while n0 < segs {
+                        let dn = dist[n0];
+                        sum_dist2 = ray_mac_scalar(sum_dist2, dn, dn);
+                        n0 += 1;
+                    }
+                    if sum_dist2 != 0.0f32 {
+                        let mut s: usize = 0;
+                        'slc: while s < dy {
+                            let ind_data = s * sino_plane + p_off + d;
+                            let ind_recon = s * plane_len;
+                            let mut sim = 0.0f32;
+                            let mut n1: usize = 0;
+                            'fwd: while n1 < segs {
+                                let idx_raw = scratch_i32[n1];
+                                if idx_raw >= 0 {
+                                    let idx = idx_raw as usize;
+                                    if idx < plane_len {
+                                        sim = ray_mac_scalar(sim, recon[ind_recon + idx], dist[n1]);
+                                    }
+                                }
+                                n1 += 1;
+                            }
+                            let upd = div32(sub32(data[ind_data], sim), sum_dist2);
+                            let mut n2: usize = 0;
+                            'bwd: while n2 < segs {
+                                let idx_raw = scratch_i32[n2];
+                                if idx_raw >= 0 {
+                                    let idx = idx_raw as usize;
+                                    if idx < plane_len {
+                                        let dst = ind_recon + idx;
+                                        recon[dst] = ray_mac_scalar(recon[dst], upd, dist[n2]);
+                                    }
+                                }
+                                n2 += 1;
+                            }
+                            s += 1;
+                        }
+                    }
+                }
+                d += 1;
+            }
+            p += 1;
+        }
+        iter += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_base_primitives_and_ray()
+        panics_only_if { ⊤ }
+    {
+        assert_eq!(ray_coord_scalar(2.0f32, 5.0f32, 1.0f32, 3.0f32), 11.0f32);
+        assert_eq!(seg_dist_scalar(0.0f32, 3.0f32, 0.0f32, 4.0f32), 5.0f32);
+        assert_eq!(mid_grid_scalar(0.5f32, 1.0f32, 3.0f32, 2.0f32), 4.0f32);
+        assert_eq!(ray_mac_scalar(1.0f32, 2.0f32, 3.0f32), 7.0f32);
+
+        let obj = [1.0f32; 4];
+        let mut data = [0.0f32; 2];
+        let gridx = [-1.0f32, 0.0f32, 1.0f32];
+        let gridy = [-1.0f32, 0.0f32, 1.0f32];
+        let sin_t = [0.0f32];
+        let cos_t = [1.0f32];
+        let quad_t = [1i32];
+        let yi_t = [-0.5f32, 0.5f32];
+        let mut sf = [0.0f32; 54];
+        let mut si = [0i32; 6];
+        project_base(
+            &obj, 2, 2, &mut data, 1, 1, 2, &gridx, &gridy, &sin_t, &cos_t, &quad_t, &yi_t,
+            &mut sf, &mut si,
+        );
+        assert!(data[0] > 1.99f32 && data[0] < 2.01f32);
+        assert!(data[1] > 1.99f32 && data[1] < 2.01f32);
+    }
+}
