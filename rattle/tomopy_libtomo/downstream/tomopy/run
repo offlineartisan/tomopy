@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$DEMO_DIR/../../../.." && pwd)"
+WORK="$DEMO_DIR/work"
+PY="$WORK/venv/bin/python"
+
+if [[ ! -f "$WORK/install-rattle/lib/libtomo-recon.so" || ! -f "$WORK/install-backport/lib/libtomo-recon.so" ]]; then
+    "$DEMO_DIR/build"
+fi
+
+echo "=== Verifying TomoPy upstream test_project.py + test_algorithm.py across all 3 arms ==="
+for arm in stock rattle backport; do
+    echo "--- pytest arm=$arm ---"
+    LD_LIBRARY_PATH="$WORK/install-$arm/lib" \
+        "$WORK/venv/bin/pytest" -q \
+        "$REPO_ROOT/dsp_flow/tomopy_libtomo/upstream/test/test_tomopy/test_sim/test_project.py" \
+        "$REPO_ROOT/dsp_flow/tomopy_libtomo/upstream/test/test_tomopy/test_recon/test_algorithm.py" \
+        -k "not sirt_accel and not mlem_accel and not mkl"
+done
+
+echo "=== Running Gates R, P, and M ==="
+"$PY" "$DEMO_DIR/bench_tomopy.py" "$@"

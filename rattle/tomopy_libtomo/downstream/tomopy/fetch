@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$DEMO_DIR/../../../.." && pwd)"
+UPSTREAM_DIR="$REPO_ROOT/dsp_flow/tomopy_libtomo/upstream"
+PINNED_SHA="d96d857e37bcbd94b20db5b99a1c47275db83fbd"
+WORK="$DEMO_DIR/work"
+
+mkdir -p "$WORK"
+
+if [[ ! -d "$UPSTREAM_DIR/.git" ]]; then
+    echo "Cloning tomopy/tomopy at $PINNED_SHA..."
+    git clone https://github.com/tomopy/tomopy.git "$UPSTREAM_DIR"
+    git -C "$UPSTREAM_DIR" checkout --detach "$PINNED_SHA"
+fi
+
+ACTUAL_SHA="$(git -C "$UPSTREAM_DIR" rev-parse HEAD)"
+if [[ "$ACTUAL_SHA" != "$PINNED_SHA" ]]; then
+    echo "ERROR: expected tomopy SHA $PINNED_SHA, got $ACTUAL_SHA" >&2
+    exit 1
+fi
+
+echo "Verified tomopy/tomopy @ $ACTUAL_SHA (synthetic Shepp-Logan 3D phantom; no external dataset required)."

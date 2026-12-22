@@ -1,0 +1,920 @@
+{
+  "demo": "tomopy_libtomo -> tomopy",
+  "upstream_repo": "https://github.com/tomopy/tomopy",
+  "upstream_sha": "d96d857e37bcbd94b20db5b99a1c47275db83fbd",
+  "host": {
+    "kernel": "Linux-7.3.6-11-omarchy-x86_64-with-glibc2.44",
+    "cpu_model": "AMD Ryzen 9 7900X3D 12-Core Processor",
+    "governor": "performance",
+    "compiler": "cc (GCC) 16.2.1 20260810",
+    "tomopy_cmake_flags": "-O3 -DNDEBUG -std=gnu11 -fPIC -fopenmp-simd (TOMOPY_USE_ARCH=OFF)"
+  },
+  "protocol": {
+    "rounds_1c": 15,
+    "rounds_mc": 11,
+    "seed": 20261221,
+    "pin_1c": "taskset -c 0",
+    "pin_mc": "taskset -c 0-3",
+    "interleaved": true,
+    "persistent_isolated_workers": true
+  },
+  "arms": {
+    "stock": {
+      "variant": "stock",
+      "mapped": [
+        "/home/offlineartisan/.t3/worktrees/rattle/rattle-native-3bb53374c6fa6507/dsp_flow/tomopy_libtomo/downstream/tomopy/work/install-stock/lib/libtomo-recon.so"
+      ]
+    },
+    "rattle": {
+      "variant": "rattle-opt",
+      "mapped": [
+        "/home/offlineartisan/.t3/worktrees/rattle/rattle-native-3bb53374c6fa6507/dsp_flow/tomopy_libtomo/downstream/tomopy/work/install-rattle/lib/libtomo-recon.so",
+        "/home/offlineartisan/.t3/worktrees/rattle/rattle-native-3bb53374c6fa6507/dsp_flow/tomopy_libtomo/downstream/tomopy/work/install-rattle/lib/libtomopy_libtomo_rattle.so"
+      ]
+    },
+    "backport": {
+      "variant": "rust-backport",
+      "mapped": [
+        "/home/offlineartisan/.t3/worktrees/rattle/rattle-native-3bb53374c6fa6507/dsp_flow/tomopy_libtomo/downstream/tomopy/work/install-backport/lib/libtomo-recon.so"
+      ]
+    }
+  },
+  "parity": {
+    "project_256": {
+      "rattle_vs_stock": {
+        "shape": [
+          180,
+          8,
+          256
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      },
+      "backport_vs_stock": {
+        "shape": [
+          180,
+          8,
+          256
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      },
+      "rattle_vs_backport": {
+        "shape": [
+          180,
+          8,
+          256
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      }
+    },
+    "fbp_256": {
+      "rattle_vs_stock": {
+        "shape": [
+          8,
+          256,
+          256
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      },
+      "backport_vs_stock": {
+        "shape": [
+          8,
+          256,
+          256
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      },
+      "rattle_vs_backport": {
+        "shape": [
+          8,
+          256,
+          256
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      }
+    },
+    "art_128_10it": {
+      "rattle_vs_stock": {
+        "shape": [
+          4,
+          128,
+          128
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      },
+      "backport_vs_stock": {
+        "shape": [
+          4,
+          128,
+          128
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      },
+      "rattle_vs_backport": {
+        "shape": [
+          4,
+          128,
+          128
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      }
+    },
+    "art_256_5it": {
+      "rattle_vs_stock": {
+        "shape": [
+          2,
+          256,
+          256
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      },
+      "backport_vs_stock": {
+        "shape": [
+          2,
+          256,
+          256
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      },
+      "rattle_vs_backport": {
+        "shape": [
+          2,
+          256,
+          256
+        ],
+        "max_abs_diff": 0.0,
+        "rmse": 0.0,
+        "max_ulp_diff": 0,
+        "diff_bytes": 0,
+        "non_finite": 0
+      }
+    },
+    "gridrec_256": {
+      "untouched_libtomo_gridrec_sha256": {
+        "stock": "1293e2e658bf4391b7f0ca9f6d74c02484f1a318a0204b709331bdaacf3010b9",
+        "rattle": "1293e2e658bf4391b7f0ca9f6d74c02484f1a318a0204b709331bdaacf3010b9",
+        "backport": "1293e2e658bf4391b7f0ca9f6d74c02484f1a318a0204b709331bdaacf3010b9"
+      },
+      "identical_binary": true
+    }
+  },
+  "gate_r": {
+    "project_256": {
+      "stock_s": {
+        "median": 0.160448487,
+        "ci95": [
+          0.159711299,
+          0.161353592
+        ],
+        "pmu": {
+          "cycles_median": 789731644,
+          "instructions_median": 2409726447,
+          "ipc": 3.0513231492088977
+        }
+      },
+      "rattle_s": {
+        "median": 0.08519244,
+        "ci95": [
+          0.084694301,
+          0.085620737
+        ],
+        "pmu": {
+          "cycles_median": 422267004,
+          "instructions_median": 1339208659,
+          "ipc": 3.1714736086743827
+        }
+      },
+      "backport_s": {
+        "median": 0.091731692,
+        "ci95": [
+          0.091347188,
+          0.092439807
+        ],
+        "pmu": {
+          "cycles_median": 451153059,
+          "instructions_median": 1528769463,
+          "ipc": 3.3885827270873055
+        }
+      },
+      "rattle_speedup": {
+        "median": 1.883365319739639,
+        "ci95": [
+          1.8627881728895392,
+          1.9051292719211412
+        ]
+      },
+      "backport_speedup": {
+        "median": 1.74910637209221,
+        "ci95": [
+          1.7319225688128057,
+          1.7695421149872985
+        ]
+      }
+    },
+    "fbp_256": {
+      "stock_s": {
+        "median": 0.790609764,
+        "ci95": [
+          0.789121059,
+          0.794741851
+        ],
+        "pmu": {
+          "cycles_median": 3935189499,
+          "instructions_median": 11268715262,
+          "ipc": 2.8635762686558235
+        }
+      },
+      "rattle_s": {
+        "median": 0.193391492,
+        "ci95": [
+          0.192824404,
+          0.193953341
+        ],
+        "pmu": {
+          "cycles_median": 940930840,
+          "instructions_median": 3858791565,
+          "ipc": 4.101036336528198
+        }
+      },
+      "backport_s": {
+        "median": 0.234092206,
+        "ci95": [
+          0.233781701,
+          0.237349032
+        ],
+        "pmu": {
+          "cycles_median": 1132064592,
+          "instructions_median": 5164315649,
+          "ipc": 4.561855997877549
+        }
+      },
+      "rattle_speedup": {
+        "median": 4.088131053872836,
+        "ci95": [
+          4.073438883732863,
+          4.120434956485091
+        ]
+      },
+      "backport_speedup": {
+        "median": 3.3773433875026155,
+        "ci95": [
+          3.3286368279774576,
+          3.396234655704704
+        ]
+      }
+    },
+    "art_128_10it": {
+      "stock_s": {
+        "median": 0.389799169,
+        "ci95": [
+          0.389021873,
+          0.391825346
+        ],
+        "pmu": {
+          "cycles_median": 1902088691,
+          "instructions_median": 6077676104,
+          "ipc": 3.1952643074728213
+        }
+      },
+      "rattle_s": {
+        "median": 0.142278048,
+        "ci95": [
+          0.141906578,
+          0.142904339
+        ],
+        "pmu": {
+          "cycles_median": 686178709,
+          "instructions_median": 2749640454,
+          "ipc": 4.007178331148133
+        }
+      },
+      "backport_s": {
+        "median": 0.158026102,
+        "ci95": [
+          0.157591192,
+          0.158855385
+        ],
+        "pmu": {
+          "cycles_median": 759212234,
+          "instructions_median": 2859424019,
+          "ipc": 3.766303927868475
+        }
+      },
+      "rattle_speedup": {
+        "median": 2.7397000062862826,
+        "ci95": [
+          2.7243668367550407,
+          2.758055272475016
+        ]
+      },
+      "backport_speedup": {
+        "median": 2.4666758470065915,
+        "ci95": [
+          2.449348481324697,
+          2.4848855641210355
+        ]
+      }
+    },
+    "art_256_5it": {
+      "stock_s": {
+        "median": 0.650159271,
+        "ci95": [
+          0.649723098,
+          0.654862845
+        ],
+        "pmu": {
+          "cycles_median": 3209135026,
+          "instructions_median": 9414518845,
+          "ipc": 2.9336624257704265
+        }
+      },
+      "rattle_s": {
+        "median": 0.178731077,
+        "ci95": [
+          0.17803779,
+          0.179232122
+        ],
+        "pmu": {
+          "cycles_median": 867283362,
+          "instructions_median": 3017773131,
+          "ipc": 3.4795699574368175
+        }
+      },
+      "backport_s": {
+        "median": 0.190784389,
+        "ci95": [
+          0.190159413,
+          0.193612047
+        ],
+        "pmu": {
+          "cycles_median": 923588134,
+          "instructions_median": 3246815939,
+          "ipc": 3.515437043282758
+        }
+      },
+      "rattle_speedup": {
+        "median": 3.6376397541654164,
+        "ci95": [
+          3.626650794524717,
+          3.671101731378369
+        ]
+      },
+      "backport_speedup": {
+        "median": 3.4078221724944173,
+        "ci95": [
+          3.349754229063583,
+          3.4359584613178926
+        ]
+      }
+    }
+  },
+  "gate_p": {
+    "project_256": {
+      "total_ms_median": 167.570257,
+      "kernel_ms_median": 158.860455,
+      "kernel_share_f": 0.9480229835775689,
+      "calls_per_run": 1,
+      "gate_r_s_rattle": 1.883365319739639,
+      "gate_r_s_backport": 1.74910637209221,
+      "amdahl_pred_rattle": 1.800687313246428,
+      "amdahl_pred_backport": 1.6835549476694078
+    },
+    "fbp_256": {
+      "total_ms_median": 792.515038,
+      "kernel_ms_median": 785.337539,
+      "kernel_share_f": 0.990943390780176,
+      "calls_per_run": 1,
+      "gate_r_s_rattle": 4.088131053872836,
+      "gate_r_s_backport": 3.3773433875026155,
+      "amdahl_pred_rattle": 3.9769049903171774,
+      "amdahl_pred_backport": 3.30615955697536
+    },
+    "art_128_10it": {
+      "total_ms_median": 388.196339,
+      "kernel_ms_median": 388.079345,
+      "kernel_share_f": 0.9996986215781907,
+      "calls_per_run": 1,
+      "gate_r_s_rattle": 2.7397000062862826,
+      "gate_r_s_backport": 2.4666758470065915,
+      "amdahl_pred_rattle": 2.738264312285364,
+      "amdahl_pred_backport": 2.465585997706907
+    },
+    "art_256_5it": {
+      "total_ms_median": 645.786452,
+      "kernel_ms_median": 645.611823,
+      "kernel_share_f": 0.9997295870802815,
+      "calls_per_run": 1,
+      "gate_r_s_rattle": 3.6376397541654164,
+      "gate_r_s_backport": 3.4078221724944173,
+      "amdahl_pred_rattle": 3.635047050069996,
+      "amdahl_pred_backport": 3.4056047620379593
+    }
+  },
+  "gate_m": {
+    "project_256": {
+      "workload": {
+        "id": "project_256",
+        "algo": "project",
+        "size": 256,
+        "slices": 8,
+        "nang": 180,
+        "num_iter": 0,
+        "ncore": 1
+      },
+      "stock": {
+        "wall_s": {
+          "median": 0.169311019,
+          "ci95": [
+            0.169036049,
+            0.169926427
+          ]
+        },
+        "slices_per_s": 47.25032102015758,
+        "pmu": {
+          "cycles_median": 796190673,
+          "instructions_median": 2408114043,
+          "ipc": 3.0245444020668653
+        }
+      },
+      "rattle": {
+        "wall_s": {
+          "median": 0.095826057,
+          "ci95": [
+            0.095651189,
+            0.096718019
+          ]
+        },
+        "slices_per_s": 83.48459960112936,
+        "speedup": {
+          "median": 1.7668578286592758,
+          "ci95": [
+            1.7560429041726577,
+            1.7750236473200642
+          ]
+        },
+        "pmu": {
+          "cycles_median": 425376827,
+          "instructions_median": 1341736569,
+          "ipc": 3.154230517122175
+        }
+      },
+      "backport": {
+        "wall_s": {
+          "median": 0.106735845,
+          "ci95": [
+            0.106332234,
+            0.107626003
+          ]
+        },
+        "slices_per_s": 74.9513905099079,
+        "speedup": {
+          "median": 1.5862620378374295,
+          "ci95": [
+            1.5779207069565058,
+            1.5940669035506205
+          ]
+        },
+        "pmu": {
+          "cycles_median": 461977882,
+          "instructions_median": 1531298986,
+          "ipc": 3.314658657186536
+        }
+      }
+    },
+    "fbp_256": {
+      "workload": {
+        "id": "fbp_256",
+        "algo": "fbp",
+        "size": 256,
+        "slices": 8,
+        "nang": 180,
+        "num_iter": 0,
+        "ncore": 1
+      },
+      "stock": {
+        "wall_s": {
+          "median": 0.79567345,
+          "ci95": [
+            0.790789709,
+            0.796719271
+          ]
+        },
+        "slices_per_s": 10.054375950334903,
+        "pmu": {
+          "cycles_median": 3936431609,
+          "instructions_median": 11258091097,
+          "ipc": 2.8599737567547816
+        }
+      },
+      "rattle": {
+        "wall_s": {
+          "median": 0.203516883,
+          "ci95": [
+            0.202829849,
+            0.205467829
+          ]
+        },
+        "slices_per_s": 39.308778132180805,
+        "speedup": {
+          "median": 3.9096188889646073,
+          "ci95": [
+            3.8731584066872764,
+            3.926319355490917
+          ]
+        },
+        "pmu": {
+          "cycles_median": 968431302,
+          "instructions_median": 3900675541,
+          "ipc": 4.027828853677429
+        }
+      },
+      "backport": {
+        "wall_s": {
+          "median": 0.244018351,
+          "ci95": [
+            0.243042773,
+            0.24668734
+          ]
+        },
+        "slices_per_s": 32.78441956195336,
+        "speedup": {
+          "median": 3.2607115273883642,
+          "ci95": [
+            3.228710598214694,
+            3.2766856309691628
+          ]
+        },
+        "pmu": {
+          "cycles_median": 1154962804,
+          "instructions_median": 5206257844,
+          "ipc": 4.507727717264218
+        }
+      }
+    },
+    "art_128_10it": {
+      "workload": {
+        "id": "art_128_10it",
+        "algo": "art",
+        "size": 128,
+        "slices": 4,
+        "nang": 180,
+        "num_iter": 10,
+        "ncore": 1
+      },
+      "stock": {
+        "wall_s": {
+          "median": 0.389163893,
+          "ci95": [
+            0.388543534,
+            0.390152265
+          ]
+        },
+        "slices_per_s": 10.278445847492845,
+        "pmu": {
+          "cycles_median": 1900894864,
+          "instructions_median": 6077878923,
+          "ipc": 3.19737773935087
+        }
+      },
+      "rattle": {
+        "wall_s": {
+          "median": 0.146909717,
+          "ci95": [
+            0.146721772,
+            0.148154181
+          ]
+        },
+        "slices_per_s": 27.227606734822043,
+        "speedup": {
+          "median": 2.649000358499091,
+          "ci95": [
+            2.631960200974686,
+            2.6562880628584877
+          ]
+        },
+        "pmu": {
+          "cycles_median": 693748587,
+          "instructions_median": 2749850311,
+          "ipc": 3.9637562692433996
+        }
+      },
+      "backport": {
+        "wall_s": {
+          "median": 0.162184128,
+          "ci95": [
+            0.16194611,
+            0.163010676
+          ]
+        },
+        "slices_per_s": 24.663325871197458,
+        "speedup": {
+          "median": 2.3995189775907044,
+          "ci95": [
+            2.38970683522282,
+            2.4071685293044944
+          ]
+        },
+        "pmu": {
+          "cycles_median": 766157185,
+          "instructions_median": 2859634891,
+          "ipc": 3.732438913302105
+        }
+      }
+    },
+    "art_256_5it": {
+      "workload": {
+        "id": "art_256_5it",
+        "algo": "art",
+        "size": 256,
+        "slices": 2,
+        "nang": 180,
+        "num_iter": 5,
+        "ncore": 1
+      },
+      "stock": {
+        "wall_s": {
+          "median": 0.649360799,
+          "ci95": [
+            0.647491198,
+            0.650245036
+          ]
+        },
+        "slices_per_s": 3.079951858935667,
+        "pmu": {
+          "cycles_median": 3207985055,
+          "instructions_median": 9407362243,
+          "ipc": 2.9324831885789444
+        }
+      },
+      "rattle": {
+        "wall_s": {
+          "median": 0.192154742,
+          "ci95": [
+            0.191876098,
+            0.193916152
+          ]
+        },
+        "slices_per_s": 10.408278136586398,
+        "speedup": {
+          "median": 3.3793639034939873,
+          "ci95": [
+            3.3531366329917685,
+            3.387872587309225
+          ]
+        },
+        "pmu": {
+          "cycles_median": 886319255,
+          "instructions_median": 3018004490,
+          "ipc": 3.4050986402185295
+        }
+      },
+      "backport": {
+        "wall_s": {
+          "median": 0.205188162,
+          "ci95": [
+            0.204819447,
+            0.206567621
+          ]
+        },
+        "slices_per_s": 9.747151007668755,
+        "speedup": {
+          "median": 3.1647088831567194,
+          "ci95": [
+            3.1464666236341077,
+            3.1739918646391994
+          ]
+        },
+        "pmu": {
+          "cycles_median": 943136746,
+          "instructions_median": 3247047588,
+          "ipc": 3.4428173875859143
+        }
+      }
+    },
+    "gridrec_256": {
+      "workload": {
+        "id": "gridrec_256",
+        "algo": "gridrec",
+        "size": 256,
+        "slices": 8,
+        "nang": 180,
+        "num_iter": 0,
+        "ncore": 1
+      },
+      "stock": {
+        "wall_s": {
+          "median": 0.010906842,
+          "ci95": [
+            0.010870243,
+            0.010991882
+          ]
+        },
+        "slices_per_s": 733.4845411714958,
+        "pmu": {
+          "cycles_median": 53171662,
+          "instructions_median": 91911760,
+          "ipc": 1.7285854258232516
+        }
+      },
+      "rattle": {
+        "wall_s": {
+          "median": 0.01075719,
+          "ci95": [
+            0.010715562,
+            0.010823295
+          ]
+        },
+        "slices_per_s": 743.6886398771427,
+        "speedup": {
+          "median": 1.0139118115418617,
+          "ci95": [
+            1.007332718281539,
+            1.0185181525160765
+          ]
+        },
+        "pmu": {
+          "cycles_median": 51750443,
+          "instructions_median": 91793857,
+          "ipc": 1.773779153929175
+        }
+      },
+      "backport": {
+        "wall_s": {
+          "median": 0.010621053,
+          "ci95": [
+            0.010604984,
+            0.01065644
+          ]
+        },
+        "slices_per_s": 753.2209847742969,
+        "speedup": {
+          "median": 1.0269077840022076,
+          "ci95": [
+            1.0222044838680309,
+            1.030808146720887
+          ]
+        },
+        "pmu": {
+          "cycles_median": 50896825,
+          "instructions_median": 91805205,
+          "ipc": 1.8037511180707244
+        }
+      }
+    }
+  },
+  "gate_m_mc": {
+    "fbp_256_4c": {
+      "workload": {
+        "id": "fbp_256_4c",
+        "algo": "fbp",
+        "size": 256,
+        "slices": 16,
+        "nang": 180,
+        "num_iter": 0,
+        "ncore": 4
+      },
+      "stock": {
+        "wall_s": {
+          "median": 0.409529259,
+          "ci95": [
+            0.406266912,
+            0.417350938
+          ]
+        },
+        "slices_per_s": 39.0692475528348
+      },
+      "rattle": {
+        "wall_s": {
+          "median": 0.102450721,
+          "ci95": [
+            0.101807119,
+            0.103651403
+          ]
+        },
+        "slices_per_s": 156.17264421204024,
+        "speedup": {
+          "median": 3.9973292037642176,
+          "ci95": [
+            3.9510247536157324,
+            4.075173010161008
+          ]
+        }
+      },
+      "backport": {
+        "wall_s": {
+          "median": 0.125005281,
+          "ci95": [
+            0.123991531,
+            0.125814436
+          ]
+        },
+        "slices_per_s": 127.99459248445672,
+        "speedup": {
+          "median": 3.276095663510408,
+          "ci95": [
+            3.2455151966821996,
+            3.3400777489282283
+          ]
+        }
+      }
+    },
+    "art_128_10it_4c": {
+      "workload": {
+        "id": "art_128_10it_4c",
+        "algo": "art",
+        "size": 128,
+        "slices": 16,
+        "nang": 180,
+        "num_iter": 10,
+        "ncore": 4
+      },
+      "stock": {
+        "wall_s": {
+          "median": 0.39349217,
+          "ci95": [
+            0.392752356,
+            0.3968409
+          ]
+        },
+        "slices_per_s": 40.661546073458084
+      },
+      "rattle": {
+        "wall_s": {
+          "median": 0.155938981,
+          "ci95": [
+            0.154344967,
+            0.159914412
+          ]
+        },
+        "slices_per_s": 102.6042359479058,
+        "speedup": {
+          "median": 2.523372715895841,
+          "ci95": [
+            2.460642321593878,
+            2.5637945522429404
+          ]
+        }
+      },
+      "backport": {
+        "wall_s": {
+          "median": 0.166416134,
+          "ci95": [
+            0.165930007,
+            0.174944093
+          ]
+        },
+        "slices_per_s": 96.14452406399491,
+        "speedup": {
+          "median": 2.3645073379724106,
+          "ci95": [
+            2.2490657115241954,
+            2.38677546073446
+          ]
+        }
+      }
+    }
+  }
+}
